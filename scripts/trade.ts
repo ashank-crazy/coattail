@@ -7,7 +7,7 @@
 import { appendFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { parseEther, parseUnits, type Address, type Hash } from "viem";
-import { baseSepolia, unichainSepolia, EXTERNAL, FEE, ROOT, account, artifact, pub, send, sleep, loadDeployment, type ChainDeployment } from "./lib.js";
+import { baseSepolia, unichainSepolia, lasna, EXTERNAL, FEE, ROOT, account, artifact, pub, send, sleep, loadDeployment, type ChainDeployment } from "./lib.js";
 import { erc20Abi, routerAbi } from "./abis.js";
 
 const d = loadDeployment();
@@ -86,8 +86,21 @@ async function refollow() {
   }
 }
 
+/** Coattail sizes copies from the leader's balances, so wait until it has read them before trading. */
+async function waitForShadowBook() {
+  const rcAbi = artifact("CoattailReactive").abi;
+  for (let i = 0; i < 60; i++) {
+    const known = await pub(lasna).readContract({ address: d.reactive as Address, abi: rcAbi, functionName: "known", args: [leader, b.tokens.usdc] });
+    if (known) return;
+    if (i === 0) console.log("  waiting for Coattail to read the leader's balances...");
+    await sleep(2000);
+  }
+  throw new Error("Coattail never read the leader's balances: check the probe's ETH and the reactive contract's lREACT");
+}
+
 const [mode = "normal", count = "20"] = process.argv.slice(2);
 console.log(`leader ${leader}: ${mode}`);
+if (mode !== "refollow") await waitForShadowBook();
 if (mode === "normal") await normal(Number(count));
 else if (mode === "losses") await losses();
 else if (mode === "flip") await flip();

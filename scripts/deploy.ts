@@ -19,6 +19,7 @@ import {
   pub,
   loadDeployment,
   saveDeployment,
+  DEPLOY_FILE,
   sqrtPriceX96,
   type ChainDeployment,
 } from "./lib.js";
@@ -189,7 +190,7 @@ async function main() {
   await configureReactive();
   await fundTraders();
   await follow();
-  console.log(`\nDone. Deployment written to deployments/testnet.json`);
+  console.log(`\nDone. Deployment written to ${DEPLOY_FILE}`);
 }
 
 main().catch((e) => {

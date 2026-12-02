@@ -111,7 +111,7 @@ export function artifact(name: string, file = `${name}.sol`): Artifact {
 
 // ---------------------------------------------------------------- deployment record
 
-export const DEPLOY_FILE = join(ROOT, "deployments", "testnet.json");
+export const DEPLOY_FILE = process.env.DEPLOY_FILE ?? join(ROOT, "deployments", "testnet.json");
 
 export interface ChainDeployment {
   tokens: { usdc: Address; weth: Address; meme: Address };
