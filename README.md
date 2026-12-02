@@ -87,7 +87,7 @@ npm run test:fork               # the full loop against real Uniswap v3 on a Bas
 To deploy your own copy you need test ETH on Base Sepolia and a little on Unichain Sepolia. Copy `.env.example` to `.env` and add four fresh keys (`cast wallet new`).
 
 ```bash
-npm run fund-react -- 0.25      # Base Sepolia ETH -> 25 lREACT through Reactive's faucet
+npm run fund-react -- 0.25      # Base Sepolia ETH -> 25 lREACT (add "sepolia" to pay with Ethereum Sepolia ETH)
 npm run deploy                  # all three chains; re-runnable, writes deployments/testnet.json
 npm run noise -- both 1800 &    # background traders so prices move between leader and copies
 npm run trade -- normal 40      # the leader trades; each trade is one full loop
