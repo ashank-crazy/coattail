@@ -1,7 +1,7 @@
 // Turns testnet ETH into Lasna lREACT through Reactive's faucet contracts (1 ETH -> 100 lREACT, max 5 ETH per tx).
 //   npm run fund-react -- 0.25            from Base Sepolia ETH
 //   npm run fund-react -- 0.25 sepolia    from Ethereum Sepolia ETH
-import { defineChain, parseEther, formatEther, type Address } from "viem";
+import { defineChain, parseEther, formatEther, type Address, type Chain } from "viem";
 import { baseSepolia, lasna, account, pub, send, sleep } from "./lib.js";
 import { faucetAbi } from "./abis.js";
 
@@ -12,9 +12,9 @@ const sepolia = defineChain({
   rpcUrls: { default: { http: [process.env.SEPOLIA_RPC ?? "https://ethereum-sepolia-rpc.publicnode.com"] } },
 });
 
-const FAUCETS: Record<string, { chain: typeof baseSepolia; address: Address }> = {
+const FAUCETS: Record<string, { chain: Chain; address: Address }> = {
   base: { chain: baseSepolia, address: "0x2afaFD298b23b62760711756088F75B7409f5967" },
-  sepolia: { chain: sepolia as typeof baseSepolia, address: "0x9b9BB25f1A81078C544C829c5EB7822d747Cf434" },
+  sepolia: { chain: sepolia, address: "0x9b9BB25f1A81078C544C829c5EB7822d747Cf434" },
 };
 
 const amount = parseEther(process.argv[2] ?? "0.25");
