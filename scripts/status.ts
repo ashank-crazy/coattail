@@ -1,6 +1,6 @@
 // Balances, debts and copy counts across all three chains.
 import { formatEther, formatUnits, type Address } from "viem";
-import { baseSepolia, unichainSepolia, lasna, EXTERNAL, account, artifact, pub, loadDeployment, type ChainDeployment } from "./lib.js";
+import { baseSepolia, unichainSepolia, sepolia, lasna, EXTERNAL, account, artifact, pub, loadDeployment, type ChainDeployment } from "./lib.js";
 import { erc20Abi, payableAbi } from "./abis.js";
 
 const d = loadDeployment();
@@ -16,6 +16,8 @@ for (const r of roles) {
   ]);
   console.log(`  ${r.padEnd(9)} ${a}  base ${formatEther(b).slice(0, 8)}  uni ${formatEther(u).slice(0, 8)}  lasna ${formatEther(l).slice(0, 8)}`);
 }
+const sep = await pub(sepolia).getBalance({ address: account("deployer").address });
+console.log(`  deployer on Ethereum Sepolia ${formatEther(sep).slice(0, 8)} (\`npm run fund\` spreads it to the chains above)`);
 
 if (d.reactive) {
   const rc = d.reactive as Address;

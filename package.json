@@ -7,6 +7,7 @@
     "test": "forge test",
     "test:fork": "forge test --match-contract Fork --fork-url https://sepolia.base.org",
     "status": "tsx scripts/status.ts",
+    "fund": "tsx scripts/fund.ts",
     "fund-react": "tsx scripts/fundReact.ts",
     "deploy": "tsx scripts/deploy.ts",
     "trade": "tsx scripts/trade.ts",

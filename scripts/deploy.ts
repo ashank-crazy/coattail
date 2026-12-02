@@ -3,7 +3,7 @@
 //   Reactive Lasna   CoattailReactive (the copy engine)
 //   Base Sepolia     test tokens + Uniswap v3 pools, CoattailProbe, CoattailHub, a follower vault, the leader's wallet
 //   Unichain Sepolia test tokens + Uniswap v3 pools, CoattailHub, a follower vault
-import { parseEther, parseUnits, parseEventLogs, type Address, type Chain } from "viem";
+import { formatEther, parseEther, parseUnits, parseEventLogs, type Address, type Chain } from "viem";
 import {
   baseSepolia,
   unichainSepolia,
@@ -25,7 +25,9 @@ import {
 } from "./lib.js";
 import { erc20Abi, npmAbi, factoryAbi } from "./abis.js";
 
-const REACTIVE_FUND = parseEther(process.env.REACTIVE_FUND ?? "5"); // lREACT sent to the reactive contract
+// lREACT the reactive contract gets to pay for its reactions. Default: all the deployer has, minus LASNA_GAS_RESERVE
+// for deploying and configuring it (about 0.45 lREACT at 112 gwei).
+const LASNA_GAS_RESERVE = parseEther(process.env.LASNA_GAS_RESERVE ?? "0.75");
 const VAULT_GAS_FUND = parseEther("0.002"); // ETH each vault keeps for callback fees
 const PROBE_GAS_FUND = parseEther("0.002");
 
@@ -140,8 +142,9 @@ async function fundTraders() {
   console.log(`\nTraders`);
   const b = d.base as ChainDeployment;
   const u = d.unichain as ChainDeployment;
-  await sendEth(baseSepolia, "deployer", leader, parseEther("0.01"), "gas for leader");
-  await sendEth(baseSepolia, "deployer", noise, parseEther("0.01"), "gas for noise trader");
+  // Base Sepolia gas is about 0.006 gwei, so a swap costs well under 0.00001 ETH: these last for thousands of trades.
+  await sendEth(baseSepolia, "deployer", leader, parseEther("0.003"), "gas for leader");
+  await sendEth(baseSepolia, "deployer", noise, parseEther("0.003"), "gas for noise trader");
   await sendEth(unichainSepolia, "deployer", noise, parseEther("0.002"), "gas for noise trader");
   await send(baseSepolia, "deployer", { address: b.tokens.usdc, abi: erc20Abi, functionName: "mint", args: [leader, parseUnits("10000", 6)] }, "leader gets 10,000 cUSDC");
   for (const [chain, c] of [[baseSepolia, b], [unichainSepolia, u]] as const) {
@@ -178,7 +181,11 @@ async function main() {
   console.log(`deployer ${deployer}\nleader   ${leader}\nnoise    ${noise}`);
   if (!d.reactive) {
     console.log(`\nReactive Lasna: copy engine`);
-    const { address, hash } = await deploy(lasna, "deployer", "CoattailReactive", [baseSepolia.id], REACTIVE_FUND);
+    const have = await pub(lasna).getBalance({ address: deployer });
+    const fund = process.env.REACTIVE_FUND ? parseEther(process.env.REACTIVE_FUND) : have - LASNA_GAS_RESERVE;
+    if (fund <= 0n || fund + parseEther("0.5") > have) throw new Error(`Deployer has ${formatEther(have)} lREACT on Lasna: not enough. Run \`npm run fund\` first.`);
+    console.log(`  funding it with ${formatEther(fund)} lREACT (about ${Math.floor(Number(formatEther(fund)) / 0.07)} leader trades)`);
+    const { address, hash } = await deploy(lasna, "deployer", "CoattailReactive", [baseSepolia.id], fund);
     d.reactive = address;
     d.txs.deployReactive = hash;
     saveDeployment(d);

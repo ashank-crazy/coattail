@@ -37,3 +37,6 @@ export const payableAbi = parseAbi([
 ]);
 
 export const faucetAbi = parseAbi(["function request(address) payable"]);
+
+/** OP Stack L1StandardBridge on Ethereum Sepolia: ETH sent here arrives at the same address on the L2 a few minutes later. */
+export const l1BridgeAbi = parseAbi(["function depositETH(uint32 minGasLimit, bytes extraData) payable"]);

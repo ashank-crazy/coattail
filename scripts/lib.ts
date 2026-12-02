@@ -51,6 +51,27 @@ export const lasna = defineChain({
   blockExplorers: { default: { name: "Reactscan", url: "https://lasna.reactscan.net" } },
 });
 
+/** Ethereum Sepolia: the free PoW faucet pays out here, and everything else is funded from it (`npm run fund`). */
+export const sepolia = defineChain({
+  id: 11155111,
+  name: "Ethereum Sepolia",
+  nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
+  rpcUrls: { default: { http: [process.env.SEPOLIA_RPC ?? "https://ethereum-sepolia-rpc.publicnode.com"] } },
+  blockExplorers: { default: { name: "Etherscan", url: "https://sepolia.etherscan.io" } },
+});
+
+/** On Ethereum Sepolia: the OP Stack bridges into Base Sepolia and Unichain Sepolia, and Reactive's lREACT faucets (1 ETH -> 100 lREACT). */
+export const FUNDING = {
+  bridge: {
+    [84532]: "0xfd0Bf71F60660E2f608ed56e1659C450eB113120" as Address,
+    [1301]: "0xea58fcA6849d79EAd1f26608855c2D6407d54Ce2" as Address,
+  },
+  reactFaucet: {
+    [11155111]: "0x9b9BB25f1A81078C544C829c5EB7822d747Cf434" as Address,
+    [84532]: "0x2afaFD298b23b62760711756088F75B7409f5967" as Address,
+  },
+};
+
 /** Addresses that are not ours: Uniswap v3 and Reactive's callback proxies, per chain. */
 export const EXTERNAL = {
   [baseSepolia.id]: {
