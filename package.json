@@ -1,0 +1,24 @@
+{
+  "name": "coattail",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "forge build",
+    "test": "forge test",
+    "test:fork": "forge test --match-contract Fork --fork-url https://sepolia.base.org",
+    "status": "tsx scripts/status.ts",
+    "fund-react": "tsx scripts/fundReact.ts",
+    "deploy": "tsx scripts/deploy.ts",
+    "trade": "tsx scripts/trade.ts",
+    "noise": "tsx scripts/noise.ts",
+    "measure": "tsx scripts/measure.ts",
+    "drift": "tsx scripts/drift.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "dotenv": "^18.0.10",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2",
+    "viem": "^2.58.8"
+  }
+}
