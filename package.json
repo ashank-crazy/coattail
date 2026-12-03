@@ -13,7 +13,8 @@
     "trade": "tsx scripts/trade.ts",
     "noise": "tsx scripts/noise.ts",
     "measure": "tsx scripts/measure.ts",
-    "drift": "tsx scripts/drift.ts"
+    "drift": "tsx scripts/drift.ts",
+    "verify": "bash scripts/verify.sh"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",

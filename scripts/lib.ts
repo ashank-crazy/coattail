@@ -170,7 +170,13 @@ export async function send(
   label?: string,
 ): Promise<Hash> {
   const w = wallet(chain, role);
-  const hash = await retryStale(() => w.writeContract({ ...args, chain, account: w.account! } as never), `${label ?? args.functionName} on ${chain.name}`);
+  // The estimate is exact for the state it ran on. Another trade landing in the same block can raise the real cost by a
+  // few percent (warm vs cold storage), and an exact limit then runs out of gas, so leave a margin.
+  const send = async () => {
+    const gas = args.gas ?? ((await pub(chain).estimateContractGas({ ...args, account: w.account! } as never)) * 13n) / 10n;
+    return w.writeContract({ ...args, gas, chain, account: w.account! } as never);
+  };
+  const hash = await retryStale(send, `${label ?? args.functionName} on ${chain.name}`);
   const receipt = await pub(chain).waitForTransactionReceipt({ hash, timeout: 120_000 });
   if (receipt.status !== "success") throw new Error(`${label ?? args.functionName} reverted on ${chain.name}: ${hash}`);
   if (label) console.log(`  ${chain.name.padEnd(16)} ${label.padEnd(34)} ${hash}`);
