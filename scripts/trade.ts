@@ -1,9 +1,9 @@
 // The leader trades on real Uniswap v3 on Base Sepolia. Each trade is the origin event of one full Coattail loop.
 //
 //   npm run trade -- normal 40     40 trades: buys and partial sells of cWETH, sized as random shares of the holding
-//   npm run trade -- losses        three losing round trips: the followers' loss-streak gate closes, exits still copy
-//   npm run trade -- flip          a buy-then-dump of cMEME inside 60 s: the quick-flip gate closes
-//   npm run trade -- refollow      followers re-follow, which reopens their gates
+//   npm run trade -- losses        re-follow with a 3-loss streak gate, then losing round trips: the gate closes, exits still copy
+//   npm run trade -- flip [meme]   re-follow with a 60 s quick-flip gate, then a buy and a dump 20 s later: the gate closes
+//   npm run trade -- refollow 3 60 followers re-follow, which reopens their gates (0 0 turns both gates off)
 import { appendFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { parseEther, parseUnits, type Address, type Hash } from "viem";
@@ -55,6 +55,9 @@ async function normal(n: number) {
 
 /** Someone else knocks the price down between the leader's buy and sell, so every round trip loses. */
 async function losses() {
+  // Only the losing-streak gate: these round trips are seconds long, so a quick-flip gate would close first.
+  await refollow(3, 0);
+  await sleep(10_000); // let Coattail register the new settings before the leader trades
   const dumpSize = parseEther("6"); // roughly 3% off the deep pool's price
   await send(baseSepolia, "deployer", { address: b.tokens.weth, abi: erc20Abi, functionName: "mint", args: [account("deployer").address, dumpSize * 4n] });
   await send(baseSepolia, "deployer", { address: b.tokens.weth, abi: erc20Abi, functionName: "approve", args: [ROUTER, 2n ** 256n - 1n] });
@@ -67,22 +70,34 @@ async function losses() {
   }
 }
 
-/** The leader buys the thin token and dumps it 20 s later: the classic exit-liquidity pattern. */
-async function flip() {
-  await swap(b.tokens.usdc, b.tokens.meme, pct(await bal(b.tokens.usdc), 10), "leader", "buys cMEME");
-  await sleep(20_000);
-  await swap(b.tokens.meme, b.tokens.usdc, await bal(b.tokens.meme), "leader", "dumps cMEME 20 s later");
+/**
+ * The leader buys and dumps the same position 20 s later: the shape of a pump onto followers. The followers copy both
+ * (exits always copy), the quick-flip gate closes, and the leader's next buy is not followed. `meme` uses the thin
+ * cMEME pool, where the vault's 1% price fence usually refuses the copies first; `weth` (default) uses the deep pool.
+ */
+async function flip(asset: "weth" | "meme") {
+  await refollow(0, 60); // only the quick-flip gate: after the losses scenario the losing streak would otherwise close entries first
+  await sleep(10_000);
+  const token = asset === "meme" ? b.tokens.meme : b.tokens.weth;
+  const sym = asset === "meme" ? "cMEME" : "cWETH";
+  const round = async (buyNote: string, sellNote: string, hold: number) => {
+    const before = await bal(token);
+    await swap(b.tokens.usdc, token, pct(await bal(b.tokens.usdc), 10), "leader", buyNote);
+    const bought = (await bal(token)) - before;
+    await sleep(hold);
+    await swap(token, b.tokens.usdc, bought, "leader", sellNote);
+  };
+  await round(`buys ${sym}`, `dumps it 20 s later`, 20_000);
   await sleep(GAP_MS);
-  await swap(b.tokens.usdc, b.tokens.meme, pct(await bal(b.tokens.usdc), 10), "leader", "buys again: followers should not copy");
-  await sleep(GAP_MS);
-  await swap(b.tokens.meme, b.tokens.usdc, await bal(b.tokens.meme), "leader", "exits: followers should copy");
+  await round(`buys ${sym} again: followers should not copy`, `exits: followers have nothing to sell`, GAP_MS);
 }
 
-async function refollow() {
+/** Re-follow with fresh gates: stop entering after `streak` losing exits in a row, or a sell within `window` s of the buy. 0 turns a gate off. */
+async function refollow(streak: number, window: number) {
   const vaultAbi = artifact("CoattailVault").abi;
   for (const [chain, key] of [[baseSepolia, "base"], [unichainSepolia, "unichain"]] as const) {
     const c = d[key] as ChainDeployment;
-    await send(chain, "deployer", { address: c.vault!, abi: vaultAbi, functionName: "follow", args: [leader, 3, 60] }, "re-follow (gates reopen)");
+    await send(chain, "deployer", { address: c.vault!, abi: vaultAbi, functionName: "follow", args: [leader, streak, window] }, `follow(leader, ${streak}, ${window}s)`);
   }
 }
 
@@ -98,11 +113,11 @@ async function waitForShadowBook() {
   throw new Error("Coattail never read the leader's balances: check the probe's ETH and the reactive contract's lREACT");
 }
 
-const [mode = "normal", count = "20"] = process.argv.slice(2);
+const [mode = "normal", count = "20", window = "60"] = process.argv.slice(2);
 console.log(`leader ${leader}: ${mode}`);
 if (mode !== "refollow") await waitForShadowBook();
 if (mode === "normal") await normal(Number(count));
 else if (mode === "losses") await losses();
-else if (mode === "flip") await flip();
-else if (mode === "refollow") await refollow();
+else if (mode === "flip") await flip(count === "meme" ? "meme" : "weth");
+else if (mode === "refollow") await refollow(Number(process.argv[3] ?? 3), Number(window));
 else throw new Error(`unknown mode ${mode}`);

@@ -31,7 +31,14 @@ async function logsOf(chain: Chain, address: Address, abi: Abi, from: bigint, st
   const all: Log[] = [];
   for (let start = from; start <= to; start += step) {
     const end = start + step - 1n > to ? to : start + step - 1n;
-    const logs = await c.getLogs({ address, fromBlock: start, toBlock: end });
+    let logs: Log[];
+    try {
+      logs = await c.getLogs({ address, fromBlock: start, toBlock: end });
+    } catch {
+      // the logs RPC may have pruned this range: ask the chain's own RPC, which takes at most 1,000 blocks per call
+      logs = [];
+      for (let a = start; a <= end; a += 1000n) logs.push(...(await pub(chain).getLogs({ address, fromBlock: a, toBlock: a + 999n > end ? end : a + 999n })));
+    }
     all.push(...(parseEventLogs({ abi, logs }) as unknown as Log[]));
   }
   return all;
@@ -51,12 +58,14 @@ async function blockMs(chain: Chain, block: bigint): Promise<number> {
 }
 
 async function startBlock(chain: Chain, hash: unknown): Promise<bigint> {
-  const r = await readers[chain.id].getTransactionReceipt({ hash: hash as Hash });
+  // the logs RPC sometimes lacks a receipt the chain's main RPC has
+  const r = await readers[chain.id].getTransactionReceipt({ hash: hash as Hash }).catch(() => pub(chain).getTransactionReceipt({ hash: hash as Hash }));
   return r.blockNumber;
 }
 
 type Ev = Log & { eventName: string; args: Record<string, any> };
 
+const r1 = (x: number) => Math.round(x * 10) / 10;
 const quantile = (xs: number[], q: number) => {
   if (!xs.length) return NaN;
   const s = [...xs].sort((a, b) => a - b);
@@ -100,7 +109,7 @@ async function main() {
   const rows: Record<string, string | number>[] = [];
   for (const t of trades) {
     const originTx = (t.args.originTx as string).toLowerCase();
-    const receipt = await readers[baseSepolia.id].getTransactionReceipt({ hash: originTx as Hash });
+    const receipt = await readers[baseSepolia.id].getTransactionReceipt({ hash: originTx as Hash }).catch(() => pub(baseSepolia).getTransactionReceipt({ hash: originTx as Hash }));
     const originMs = await blockMs(baseSepolia, receipt.blockNumber);
     const reactMs = await blockMs(lasna, t.blockNumber!);
     const sold = t.args.sold as Address;
@@ -116,6 +125,9 @@ async function main() {
       lasnaBlock: Number(t.blockNumber),
       reactLagS: (reactMs - Math.floor(originMs / 1000) * 1000) / 1000,
       rcSkips: (skippedAtRc.get(String(t.args.seq)) ?? []).join("|"),
+      fractionE18: String(t.args.fractionE18 ?? ""),
+      leaderSold: String(t.args.soldAmt),
+      leaderBought: String(t.args.boughtAmt),
     };
     for (const [label, chain, copies] of [["base", baseSepolia, baseCopies], ["uni", unichainSepolia, uniCopies]] as const) {
       const ev = copies.get(originTx);
@@ -135,6 +147,10 @@ async function main() {
         row.uniLatencyS = (ms - originMs) / 1000;
       }
       if (ev.eventName === "Copied") {
+        row[`${label}AmountIn`] = String(ev.args.amountIn);
+        row[`${label}AmountOut`] = String(ev.args.amountOut);
+        // A dust copy (a few wei, rounding to a zero price floor) says nothing about price: count it, don't average it.
+        if (BigInt(ev.args.minOut) === 0n) { row[`${label}Dust`] = 1; continue; }
         const rate = Number(ev.args.amountOut) / Number(ev.args.amountIn);
         row[`${label}ShortfallBps`] = Math.round((1 - rate / leaderRate) * 10_000 * 10) / 10; // + = worse than leader
       }
@@ -142,8 +158,32 @@ async function main() {
     rows.push(row);
   }
 
-  const cols = ["seq", "side", "asset", "originTx", "originBlock", "originMs", "reactiveTx", "lasnaBlock", "reactLagS", "rcSkips", "baseStatus", "baseTx", "baseBlock", "baseLatencyMs", "baseBlocks", "baseShortfallBps", "uniStatus", "uniTx", "uniBlock", "uniLatencyS", "uniShortfallBps"];
+  const cols = ["seq", "side", "asset", "originTx", "originBlock", "originMs", "reactiveTx", "lasnaBlock", "reactLagS", "rcSkips", "baseStatus", "baseTx", "baseBlock", "baseLatencyMs", "baseBlocks", "baseShortfallBps", "uniStatus", "uniTx", "uniBlock", "uniLatencyS", "uniShortfallBps", "fractionE18", "leaderSold", "leaderBought", "baseAmountIn", "baseAmountOut", "uniAmountIn", "uniAmountOut"];
   writeFileSync(join(OUT, "loops.csv"), [cols.join(","), ...rows.map((r) => cols.map((c) => r[c] ?? "").join(","))].join("\n") + "\n");
+
+  const VAULT_SKIP: Record<string, string> = { "1": "not following", "2": "duplicate", "3": "token not allowed", "4": "nothing to sell", "5": "price fence" };
+  const outcome = (k: "baseStatus" | "uniStatus") => {
+    const st = rows.map((r) => String(r[k]));
+    const reasons: Record<string, number> = {};
+    for (const x of st.filter((x) => x.startsWith("skipped:"))) {
+      const label = VAULT_SKIP[x.split(":")[1]] ?? `reason ${x.split(":")[1]}`;
+      reasons[label] = (reasons[label] ?? 0) + 1;
+    }
+    return {
+      delivered: st.filter((x) => x === "copied" || x.startsWith("skipped")).length,
+      heldBackByGate: st.filter((x) => x === "not sent").length,
+      lost: st.filter((x) => x === "missing").length,
+      vaultSkipReasons: reasons,
+      dustCopies: rows.filter((r) => r[k.replace("Status", "Dust")] === 1).length,
+    };
+  };
+
+  // Gates that closed, and on which follower
+  const followerChain = new Map<string, number>();
+  for (const l of rcLogs.filter((l) => l.eventName === "Followed")) followerChain.set(String(l.args.id), Number(l.args.chainId));
+  const gates = rcLogs
+    .filter((l) => l.eventName === "EntriesBlocked")
+    .map((l) => ({ chainId: followerChain.get(String(l.args.followerId)), reason: Number(l.args.reason) === 1 ? "losing streak" : "quick flip", tx: l.transactionHash! }));
 
   const nums = (k: string) => rows.map((r) => r[k]).filter((x): x is number => typeof x === "number");
   const baseLat = nums("baseLatencyMs");
@@ -151,22 +191,26 @@ async function main() {
   const summary = {
     generatedAt: new Date().toISOString(),
     leaderTrades: rows.length,
+    gatesClosed: gates,
     base: {
+      ...outcome("baseStatus"),
       copied: rows.filter((r) => r.baseStatus === "copied").length,
       skippedByVault: rows.filter((r) => String(r.baseStatus).startsWith("skipped")).length,
       latencyMs: { median: quantile(baseLat, 0.5), p90: quantile(baseLat, 0.9), min: Math.min(...baseLat), max: Math.max(...baseLat) },
       blocks: { median: quantile(nums("baseBlocks"), 0.5) },
-      shortfallBps: { median: quantile(nums("baseShortfallBps"), 0.5), p90: quantile(nums("baseShortfallBps"), 0.9) },
+      shortfallBps: { median: r1(quantile(nums("baseShortfallBps"), 0.5)), p90: r1(quantile(nums("baseShortfallBps"), 0.9)) },
     },
     unichain: {
+      ...outcome("uniStatus"),
       copied: rows.filter((r) => r.uniStatus === "copied").length,
       skippedByVault: rows.filter((r) => String(r.uniStatus).startsWith("skipped")).length,
       latencyS: { median: quantile(uniLat, 0.5), p90: quantile(uniLat, 0.9), min: Math.min(...uniLat), max: Math.max(...uniLat) },
-      shortfallBps: { median: quantile(nums("uniShortfallBps"), 0.5), p90: quantile(nums("uniShortfallBps"), 0.9) },
+      shortfallBps: { median: r1(quantile(nums("uniShortfallBps"), 0.5)), p90: r1(quantile(nums("uniShortfallBps"), 0.9)) },
     },
   };
   writeFileSync(join(OUT, "summary.json"), JSON.stringify(summary, null, 2) + "\n");
 
+  const reasons = (r: Record<string, number>) => (Object.keys(r).length ? ` (${Object.entries(r).map(([k, v]) => `${v} ${k}`).join(", ")})` : "");
   const example = rows.find((r) => r.baseStatus === "copied" && r.uniStatus === "copied");
   const md = [
     `# Measured loops`,
@@ -175,15 +219,26 @@ async function main() {
     ``,
     `| | Base Sepolia follower | Unichain Sepolia follower |`,
     `|---|---|---|`,
-    `| Leader trades seen | ${rows.length} | ${rows.length} |`,
-    `| Copied | ${summary.base.copied} | ${summary.unichain.copied} |`,
-    `| Refused by the vault (fence, rules) | ${summary.base.skippedByVault} | ${summary.unichain.skippedByVault} |`,
+    `| Leader trades seen by Coattail | ${rows.length} | ${rows.length} |`,
+    `| Callbacks delivered to the vault | ${summary.base.delivered} | ${summary.unichain.delivered} |`,
+    `| &nbsp;&nbsp;copied | ${summary.base.copied} | ${summary.unichain.copied} |`,
+    `| &nbsp;&nbsp;refused by the vault | ${summary.base.skippedByVault}${reasons(summary.base.vaultSkipReasons)} | ${summary.unichain.skippedByVault}${reasons(summary.unichain.vaultSkipReasons)} |`,
+    `| Held back by the follower's own gate (no callback) | ${summary.base.heldBackByGate} | ${summary.unichain.heldBackByGate} |`,
+    `| Lost (no callback and no reason) | ${summary.base.lost} | ${summary.unichain.lost} |`,
     `| Loop latency, median | ${(summary.base.latencyMs.median / 1000).toFixed(2)} s (${summary.base.blocks.median} blocks) | ${summary.unichain.latencyS.median.toFixed(1)} s (±1 s) |`,
     `| Loop latency, p90 | ${(summary.base.latencyMs.p90 / 1000).toFixed(2)} s | ${summary.unichain.latencyS.p90.toFixed(1)} s |`,
     `| Loop latency, min / max | ${(summary.base.latencyMs.min / 1000).toFixed(2)} / ${(summary.base.latencyMs.max / 1000).toFixed(2)} s | ${summary.unichain.latencyS.min.toFixed(1)} / ${summary.unichain.latencyS.max.toFixed(1)} s |`,
-    `| Price vs the leader's fill, median | ${summary.base.shortfallBps.median} bps | ${summary.unichain.shortfallBps.median} bps |`,
+    `| Price vs the leader's fill, median / p90 | ${summary.base.shortfallBps.median} / ${summary.base.shortfallBps.p90} bps | ${summary.unichain.shortfallBps.median} / ${summary.unichain.shortfallBps.p90} bps |`,
     ``,
-    `Latency runs from the leader's block to the follower's block. Base Sepolia blocks carry millisecond timestamps; Unichain and Lasna blocks carry whole seconds. Shortfall is how much less the follower got per unit sold than the leader did; negative means the follower did better.`,
+    `Latency runs from the leader's block to the follower's block. Base Sepolia blocks carry millisecond timestamps; Unichain and Lasna blocks carry whole seconds. Shortfall is how much less the follower got per unit sold than the leader did; negative means the follower did better. It leaves out dust copies (${summary.base.dustCopies} on Base, ${summary.unichain.dustCopies} on Unichain): a few wei sold, rounding to a zero price floor. On Base the follower trades in the pool the leader just moved, so the leader's own price impact shows up here; the vault's 1% fence is the cap.`,
+    ...(gates.length
+      ? [
+          ``,
+          `## Gates that closed`,
+          ``,
+          ...gates.map((g) => `- ${g.chainId === baseSepolia.id ? "Base Sepolia" : "Unichain Sepolia"} follower, ${g.reason}: [${g.tx}](${explorer(lasna, g.tx)})`),
+        ]
+      : []),
     ...(example
       ? [
           ``,
