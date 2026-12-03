@@ -15,4 +15,5 @@ struct CopyOrder {
     uint256 fractionE18; // share of the leader's holding of the sold token that the leader sold (1e18 = all of it)
     uint256 leaderIn; // amount of the sold token that left the leader's wallet
     uint256 leaderOut; // amount of the bought token that arrived in the leader's wallet
+    uint64 entryRequestedAt; // authenticated Lasna timestamp for entries; zero for exits
 }

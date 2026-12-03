@@ -3,6 +3,8 @@
 //   Reactive Lasna   CoattailReactive (the copy engine)
 //   Base Sepolia     test tokens + Uniswap v3 pools, CoattailProbe, CoattailHub, a follower vault, the leader's wallet
 //   Unichain Sepolia test tokens + Uniswap v3 pools, CoattailHub, a follower vault
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { formatEther, parseEther, parseUnits, parseEventLogs, type Address, type Chain } from "viem";
 import {
   baseSepolia,
@@ -21,6 +23,7 @@ import {
   loadDeployment,
   saveDeployment,
   DEPLOY_FILE,
+  ROOT,
   sqrtPriceX96,
   type ChainDeployment,
 } from "./lib.js";
@@ -43,6 +46,23 @@ const noise = account("noise").address;
 const rcAbi = artifact("CoattailReactive").abi;
 const hubAbi = artifact("CoattailHub").abi;
 const vaultAbi = artifact("CoattailVault").abi;
+
+if (process.argv.includes("--reuse-markets")) {
+  const previous = resolve(ROOT, "deployments/testnet.json");
+  if (resolve(DEPLOY_FILE) === previous) throw new Error("Set DEPLOY_FILE to a separate testnet deployment record.");
+  if (!d.reactive) {
+    const baseline = JSON.parse(readFileSync(previous, "utf8"));
+    if (baseline.leader.toLowerCase() !== leader.toLowerCase()) throw new Error("The funded leader must match the baseline deployment.");
+    for (const key of ["base", "unichain"] as const) {
+      const { tokens, pools } = baseline[key];
+      d[key] = { tokens, pools } as ChainDeployment;
+    }
+    d.leader = leader;
+    d.tradersFunded = true;
+    d.protocolVersion = 3;
+    saveDeployment(d);
+  }
+}
 
 async function tokensAndPools(chain: Chain, key: "base" | "unichain"): Promise<ChainDeployment> {
   const existing = d[key] as ChainDeployment | undefined;

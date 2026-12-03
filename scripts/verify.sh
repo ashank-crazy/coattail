@@ -3,7 +3,7 @@
 #   npm run verify
 set -uo pipefail
 cd "$(dirname "$0")/.."
-D=deployments/testnet.json
+D="${DEPLOY_FILE:-deployments/testnet.json}"
 j() { jq -r "$1" "$D"; }
 
 DEPLOYER=$(grep '^DEPLOYER_ADDR=' .env | cut -d= -f2)

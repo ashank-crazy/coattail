@@ -29,6 +29,7 @@ contract CoattailVault is AbstractCallback {
     uint8 public constant SKIP_NOTHING_TO_SELL = 4;
     uint8 public constant SKIP_SWAP_FAILED = 5; // price fence, liquidity, or pool missing
     uint8 public constant SKIP_DUST = 6; // the copy is so small its price floor rounds to zero: it would be unguarded
+    uint8 public constant SKIP_ENTRY_EXPIRED = 7;
 
     address public immutable owner;
     ISwapRouter02 public immutable router;
@@ -36,6 +37,7 @@ contract CoattailVault is AbstractCallback {
 
     uint16 public fenceBps; // worst accepted price vs the leader's fill, in basis points
     uint16 public maxFractionBps; // cap on the share of a holding sold in one copy
+    uint32 public maxEntryAge; // seconds since the Lasna request; zero disables expiry
     address public leader;
     mapping(address => bool) public allowed;
     mapping(uint64 => bool) public handled;
@@ -55,6 +57,7 @@ contract CoattailVault is AbstractCallback {
     );
     event Skipped(uint64 indexed seq, bytes32 indexed originTx, uint8 reason, bytes detail);
     event RiskSet(uint16 fenceBps, uint16 maxFractionBps);
+    event EntryDeadlineSet(uint32 maxEntryAge);
     event TokenAllowed(address indexed token, bool allowed);
     event Following(address indexed leader);
 
@@ -93,6 +96,10 @@ contract CoattailVault is AbstractCallback {
         if (o.leader != leader || leader == address(0)) return _skip(o, SKIP_NOT_FOLLOWING, "");
         if (handled[o.seq]) return _skip(o, SKIP_DUPLICATE, "");
         handled[o.seq] = true;
+        uint32 age = maxEntryAge;
+        if (age != 0 && o.entryRequestedAt != 0 && block.timestamp > uint256(o.entryRequestedAt) + age) {
+            return _skip(o, SKIP_ENTRY_EXPIRED, "");
+        }
         if (!allowed[o.tokenIn] || !allowed[o.tokenOut]) return _skip(o, SKIP_TOKEN_NOT_ALLOWED, "");
 
         uint256 fraction = o.fractionE18;
@@ -144,6 +151,12 @@ contract CoattailVault is AbstractCallback {
 
     function setRisk(uint16 fenceBps_, uint16 maxFractionBps_) external onlyOwner {
         _setRisk(fenceBps_, maxFractionBps_);
+    }
+
+    /// @notice Reject entries older than this many seconds from the Lasna callback request. Zero disables expiry.
+    function setEntryDeadline(uint32 maxEntryAge_) external onlyOwner {
+        maxEntryAge = maxEntryAge_;
+        emit EntryDeadlineSet(maxEntryAge_);
     }
 
     function setAllowed(address token, bool ok) external onlyOwner {

@@ -69,4 +69,10 @@ This reads the same six hours of Uniswap v4 swaps from Base mainnet through a pu
 
 ## 5. The deployed code is this code
 
-The 12 deployed Coattail contracts and test tokens have exact matches on Sourcify. Run `npm run verify` to check the addresses in the current deployment record. [Sourcify](https://sourcify.dev) · [Deployed contracts](README.md#deployed-contracts)
+The v2 and v3 testnet records each have 12 Sourcify exact matches, including the same six test-token deployments. Run `npm run verify` for v2 and `DEPLOY_FILE=deployments/testnet-v3.json npm run verify` for v3. The v2 source is pinned to commit `6ec3824`. [v2 source](https://github.com/ashank-crazy/coattail/tree/6ec382474862664567c196f37a24ac0164dfb001) · [v3 deployment](deployments/testnet-v3.json)
+
+## 6. Entry expiry and delay replay
+
+`forge test --match-test test_EntryDeadlineAllowsBoundaryAndKeepsExitsEligible` checks a timely entry, an expired entry with no router approval, and a later exit. The v3 owner can configure the deadline with `DEPLOY_FILE=deployments/testnet-v3.json npm run trade -- deadline 4`. The request clock is Lasna’s block timestamp. Zero disables expiry. The recorded demo vaults use four seconds. [Owner settings and transactions](deployments/testnet-v3.json)
+
+`npm run replay` uses read-only Uniswap V3 QuoterV2 calls on Base and Unichain Sepolia to compare block-state quotes at the callback and seven seconds after origin. Historical RPC overrides are `BASE_REPLAY_RPC` and `UNI_REPLAY_RPC`. [Historical quote pairs](evidence/delay-replay.json) · [Live v2/v3 timing method](evidence/latency/README.md)

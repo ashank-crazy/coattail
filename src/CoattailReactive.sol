@@ -238,7 +238,17 @@ contract CoattailReactive is AbstractReactive {
 
         bytes32 key = keccak256(abi.encode(log_.chainId, vault));
         uint256 idPlusOne = followerIdPlusOne[key];
-        if (idPlusOne != 0 && followers[idPlusOne - 1].active) _deactivate(idPlusOne - 1);
+        if (idPlusOne != 0) {
+            Follower storage current = followers[idPlusOne - 1];
+            if (current.active && current.leader == leader) {
+                current.entriesBlocked = false;
+                current.maxLossStreak = maxLossStreak;
+                current.flipWindow = flipWindow;
+                emit Followed(idPlusOne - 1, log_.chainId, vault, leader);
+                return;
+            }
+            if (current.active) _deactivate(idPlusOne - 1);
+        }
 
         uint256[] storage list = leaderFollowers[leader];
         if (list.length >= MAX_FOLLOWERS_PER_LEADER) {
@@ -346,6 +356,7 @@ contract CoattailReactive is AbstractReactive {
         address to = address(uint160(log_.topic2));
         if (from == to) return;
         uint256 amount = abi.decode(log_.data, (uint256));
+        if (amount == 0) return;
         if (watching[from]) _leg(from, log_.contractAddress, amount, false, to, log_);
         if (watching[to]) _leg(to, log_.contractAddress, amount, true, from, log_);
     }
@@ -386,6 +397,7 @@ contract CoattailReactive is AbstractReactive {
                 p.inFrom = counterparty;
             } else if (p.inToken == token) {
                 p.inAmt += amount;
+                if (p.inFrom != counterparty) p.inFrom = address(0);
             }
         } else {
             if (p.outToken == address(0)) {
@@ -396,6 +408,7 @@ contract CoattailReactive is AbstractReactive {
                 p.outTo = counterparty;
             } else if (p.outToken == token) {
                 p.outAmt += amount;
+                if (p.outTo != counterparty) p.outTo = address(0);
             }
         }
 
@@ -413,7 +426,7 @@ contract CoattailReactive is AbstractReactive {
     ///      works inside the ReactVM, which cannot read the origin chain's state.
     function _isPool(address a, address b, address who) internal view returns (bool) {
         (address t0, address t1) = a < b ? (a, b) : (b, a);
-        uint24[4] memory fees = [uint24(100), 500, 3000, 10_000];
+        uint24[4] memory fees = [uint24(3000), 100, 500, 10_000];
         for (uint256 i; i < 4; ++i) {
             bytes32 h = keccak256(
                 abi.encodePacked(hex"ff", v3Factory, keccak256(abi.encode(t0, t1, fees[i])), poolInitCodeHash)
@@ -503,7 +516,8 @@ contract CoattailReactive is AbstractReactive {
                 fee: poolFee[f.chainId],
                 fractionE18: t.fraction,
                 leaderIn: t.soldAmt,
-                leaderOut: t.boughtAmt
+                leaderOut: t.boughtAmt,
+                entryRequestedAt: t.entry ? uint64(block.timestamp) : 0
             });
             SYSTEM.requestCallbackV_1_0(
                 ISystemContract.CallbackConfiguration_V_1_0({

@@ -4,12 +4,13 @@
 //   npm run trade -- losses        re-follow with a 3-loss streak gate, then losing round trips: the gate closes, exits still copy
 //   npm run trade -- flip [meme]   re-follow with a 60 s quick-flip gate, then a buy and a dump 20 s later: the gate closes
 //   npm run trade -- fake          run the offline venue-provenance regression tests
+//   npm run trade -- deadline 4    set the two deployed v3 vaults' entry age limit in seconds (0 disables it)
 //   npm run trade -- refollow 3 60 followers re-follow, which reopens their gates (0 0 turns both gates off)
 import { execFileSync } from "node:child_process";
 import { appendFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { parseEther, parseUnits, type Address, type Hash } from "viem";
-import { baseSepolia, unichainSepolia, lasna, EXTERNAL, FEE, ROOT, account, artifact, pub, send, sleep, loadDeployment, type ChainDeployment } from "./lib.js";
+import { baseSepolia, unichainSepolia, lasna, EXTERNAL, FEE, ROOT, account, artifact, pub, send, sleep, loadDeployment, saveDeployment, type ChainDeployment } from "./lib.js";
 import { erc20Abi, routerAbi } from "./abis.js";
 
 const [mode = "normal", count = "20", window = "60"] = process.argv.slice(2);
@@ -24,7 +25,7 @@ const b = d.base as ChainDeployment;
 const leader = account("leader").address;
 const ROUTER = EXTERNAL[84532].router;
 const GAP_MS = Number(process.env.GAP_MS ?? 7000); // wait between trades so each loop is measured on its own
-const EVIDENCE = join(ROOT, "evidence");
+const EVIDENCE = process.env.EVIDENCE_DIR ?? join(ROOT, "evidence");
 mkdirSync(EVIDENCE, { recursive: true });
 
 const bal = (token: Address, who: Address = leader) =>
@@ -58,6 +59,18 @@ async function normal(n: number) {
     const buy = weth < parseEther("0.05") || (Math.random() < 0.5 && usdc > parseUnits("500", 6));
     if (buy) await swap(b.tokens.usdc, b.tokens.weth, pct(usdc, rand(10, 40)));
     else await swap(b.tokens.weth, b.tokens.usdc, pct(weth, rand(30, 100)));
+    await sleep(GAP_MS);
+  }
+}
+
+async function benchmark(rounds: number) {
+  if (!Number.isSafeInteger(rounds) || rounds < 1) throw new Error("Expected a positive number of benchmark rounds.");
+  for (let i = 0; i < rounds; i++) {
+    const before = await bal(b.tokens.weth);
+    await swap(b.tokens.usdc, b.tokens.weth, parseUnits("200", 6), "leader", "paired latency entry");
+    const bought = (await bal(b.tokens.weth)) - before;
+    await sleep(GAP_MS);
+    await swap(b.tokens.weth, b.tokens.usdc, bought, "leader", "paired latency exit");
     await sleep(GAP_MS);
   }
 }
@@ -110,6 +123,22 @@ async function refollow(streak: number, window: number) {
   }
 }
 
+async function setEntryDeadline(seconds: number) {
+  if (d.protocolVersion !== 3) throw new Error("Set DEPLOY_FILE to the v3 deployment record first.");
+  if (!Number.isInteger(seconds) || seconds < 0 || seconds > 0xffffffff) throw new Error("Enter a valid number of seconds.");
+  const abi = artifact("CoattailVault").abi;
+  const limits = (d.entryDeadlineSeconds ?? {}) as Record<string, number>;
+  for (const [chain, key] of [[baseSepolia, "base"], [unichainSepolia, "unichain"]] as const) {
+    const c = d[key] as ChainDeployment;
+    d.txs[`setEntryDeadline_${key}`] = await send(
+      chain, "deployer", { address: c.vault!, abi, functionName: "setEntryDeadline", args: [seconds] }, `entry deadline ${seconds}s`,
+    );
+    limits[key] = seconds;
+    d.entryDeadlineSeconds = limits;
+    saveDeployment(d);
+  }
+}
+
 /** Coattail sizes copies from the leader's balances, so wait until it has read them before trading. */
 async function waitForShadowBook() {
   const rcAbi = artifact("CoattailReactive").abi;
@@ -123,9 +152,11 @@ async function waitForShadowBook() {
 }
 
 console.log(`leader ${leader}: ${mode}`);
-if (mode !== "refollow") await waitForShadowBook();
+if (mode !== "refollow" && mode !== "deadline") await waitForShadowBook();
 if (mode === "normal") await normal(Number(count));
+else if (mode === "benchmark") await benchmark(Number(count));
 else if (mode === "losses") await losses();
 else if (mode === "flip") await flip(count === "meme" ? "meme" : "weth");
 else if (mode === "refollow") await refollow(Number(process.argv[3] ?? 3), Number(window));
+else if (mode === "deadline") await setEntryDeadline(Number(count));
 else throw new Error(`unknown mode ${mode}`);

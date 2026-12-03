@@ -1,0 +1,46 @@
+{
+  "txs": {
+    "deployReactive": "0xf94b6edddbab4a9f6421146dba37cd7fe8b71182bcc2c3421b0be9718eae0d1a",
+    "follow_base": "0x72f1918b0d1055905dc78f2bc5306746a39c92e0b98cdccaa700c1863786e5a3",
+    "follow_unichain": "0xa73fc0c0cb91956897e17ee65e70fd631326ea484ca43939a3f4295bc4843ce2",
+    "setEntryDeadline_base": "0xae81acf534cc331db823aec5564aa4890c345286b0d9982088f517b2743f96a8",
+    "setEntryDeadline_unichain": "0x2ffcc314caa5c75e458f88b6e0d184fee06b99f9c60b1572d3017473e5e3eb60"
+  },
+  "base": {
+    "tokens": {
+      "usdc": "0xf4879468117b23baa81b65f83a53ecf27c7d37bc",
+      "weth": "0xb8ab33282826bd0ef13e29bc51b5a704ec2b1dbd",
+      "meme": "0x01f44cdd5ac51aeb85afdc8cadb322b00562b5f3"
+    },
+    "pools": {
+      "wethUsdc": "0xE0D3C4151Ca848D6dFDBA4f55C81BE46B4353aC1",
+      "memeUsdc": "0x02007d0DeDa6E48442Be9826769Cc773aF966E19"
+    },
+    "hub": "0xe61c1ce04b6f77fe9cd92c096c1360c0cd56929e",
+    "probe": "0xffdb6fe44b4bab2c2194d76ba93c8a5544b06916",
+    "vault": "0xcE017A66A11fF64290c70802DaDE83DC1798E881"
+  },
+  "unichain": {
+    "tokens": {
+      "usdc": "0xf4879468117b23baa81b65f83a53ecf27c7d37bc",
+      "weth": "0xb8ab33282826bd0ef13e29bc51b5a704ec2b1dbd",
+      "meme": "0x01f44cdd5ac51aeb85afdc8cadb322b00562b5f3"
+    },
+    "pools": {
+      "wethUsdc": "0xC02f7C13f0F7FC1C9404A800626D34D28Eb7952d",
+      "memeUsdc": "0xcbFe941372a299FddF80B2E8b272E53fAA5fB88A"
+    },
+    "hub": "0x51b175faeadd076652a8c203ece98aea5e2c3e29",
+    "vault": "0xDF95bdac5e0e496C4b7ED325C367782BEdBBdE89"
+  },
+  "leader": "0x31bEa63c1daF3E5264A538634f612a73F53E3EcC",
+  "tradersFunded": true,
+  "protocolVersion": 3,
+  "reactive": "0xc58ea31800d45d7cfa977b379aacfe80c48db99c",
+  "configured": true,
+  "following": true,
+  "entryDeadlineSeconds": {
+    "base": 4,
+    "unichain": 4
+  }
+}

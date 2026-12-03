@@ -1,0 +1,64 @@
+{
+  "generatedAt": "2026-12-03T13:59:01.844Z",
+  "leaderTrades": 1,
+  "gatesClosed": [
+    {
+      "chainId": 84532,
+      "reason": "losing streak",
+      "tx": "0xc720837ab40f4f4db41e9b481d48f321d6e1480a25df5e9fc004ad2baa954072"
+    },
+    {
+      "chainId": 1301,
+      "reason": "losing streak",
+      "tx": "0xc720837ab40f4f4db41e9b481d48f321d6e1480a25df5e9fc004ad2baa954072"
+    }
+  ],
+  "tradesRejected": [],
+  "base": {
+    "delivered": 1,
+    "copied": 0,
+    "skippedByVault": 1,
+    "heldBackByGate": 0,
+    "otherNotRequested": 0,
+    "withheldReasons": {},
+    "lost": 0,
+    "vaultSkipReasons": {
+      "nothing to sell": 1
+    },
+    "dustCopies": 0,
+    "latencyMs": {
+      "median": 10400,
+      "p90": 10400,
+      "min": 10400,
+      "max": 10400
+    },
+    "blocks": {
+      "median": 52
+    },
+    "shortfallBps": {
+      "median": null,
+      "p90": null
+    }
+  },
+  "unichain": {
+    "delivered": 1,
+    "copied": 1,
+    "skippedByVault": 0,
+    "heldBackByGate": 0,
+    "otherNotRequested": 0,
+    "withheldReasons": {},
+    "lost": 0,
+    "vaultSkipReasons": {},
+    "dustCopies": 0,
+    "latencyS": {
+      "median": 2.8,
+      "p90": 2.8,
+      "min": 2.8,
+      "max": 2.8
+    },
+    "shortfallBps": {
+      "median": -239.2,
+      "p90": -239.2
+    }
+  }
+}

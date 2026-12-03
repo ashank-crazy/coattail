@@ -1,0 +1,54 @@
+{
+  "generatedAt": "2026-12-03T13:53:46.280Z",
+  "leaderTrades": 24,
+  "gatesClosed": [],
+  "tradesRejected": [],
+  "base": {
+    "delivered": 24,
+    "copied": 24,
+    "skippedByVault": 0,
+    "heldBackByGate": 0,
+    "otherNotRequested": 0,
+    "withheldReasons": {},
+    "lost": 0,
+    "vaultSkipReasons": {},
+    "dustCopies": 0,
+    "latencyMs": {
+      "median": 1400,
+      "p90": 1800,
+      "min": 800,
+      "max": 1800
+    },
+    "blocks": {
+      "median": 7
+    },
+    "shortfallBps": {
+      "median": 8.7,
+      "p90": 8.7
+    }
+  },
+  "unichain": {
+    "delivered": 24,
+    "copied": 0,
+    "skippedByVault": 24,
+    "heldBackByGate": 0,
+    "otherNotRequested": 0,
+    "withheldReasons": {},
+    "lost": 0,
+    "vaultSkipReasons": {
+      "price fence": 12,
+      "nothing to sell": 12
+    },
+    "dustCopies": 0,
+    "latencyS": {
+      "median": 1.8,
+      "p90": 2.6,
+      "min": 1.2,
+      "max": 2.8
+    },
+    "shortfallBps": {
+      "median": null,
+      "p90": null
+    }
+  }
+}

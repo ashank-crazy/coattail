@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#111419">
+  <meta name="description" content="Explore Coattail's Base and Unichain copy-trade receipts, preview a price fence, and replay a seven-second delay.">
+  <title>Coattail Copy Explorer</title>
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="app.mjs"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="frame topbar-inner">
+      <a class="brand" href="#activity"><span class="brand-icon" aria-hidden="true">C</span> Coattail</a>
+      <nav aria-label="Explorer">
+        <a href="#activity">Activity</a>
+        <a href="#price-controls">Price controls</a>
+        <a href="#delay">Delay replay</a>
+      </nav>
+      <span class="environment">TESTNET</span>
+    </div>
+  </header>
+  <main class="frame">
+    <section id="activity" aria-labelledby="activity-title">
+      <div class="intro">
+        <p class="eyebrow">BASE SEPOLIA / REACTIVE LASNA / UNICHAIN SEPOLIA</p>
+        <h1 id="activity-title">Copy explorer</h1>
+        <p>Follow a leader’s swap through Reactive to both follower vaults.</p>
+      </div>
+      <div class="metrics" id="metrics" aria-label="Verified v2 results"></div>
+      <p id="load-status" role="status">Loading verified v2 receipts…</p>
+      <div class="activity-grid" id="workspace" hidden>
+        <aside class="panel feed" aria-label="Leader trades">
+          <div class="panel-pad feed-header">
+            <h2>Leader trades</h2>
+            <label class="sr-only" for="search">Search transactions or trade numbers</label>
+            <input type="search" id="search" placeholder="Search trade number or hash">
+            <div class="filters" role="group" aria-label="Filter trades">
+              <button data-filter="all" type="button" aria-pressed="true">All</button>
+              <button data-filter="split" type="button" aria-pressed="false">Split fills</button>
+              <button data-filter="gate" type="button" aria-pressed="false">Gated entries</button>
+            </div>
+          </div>
+          <div class="trade-list" id="trade-list"></div>
+          <button id="more" class="more" type="button" hidden>Show more trades</button>
+        </aside>
+        <article class="panel inspector" aria-label="Selected trade">
+          <div class="panel-pad">
+            <div class="detail-heading">
+              <div>
+                <p class="eyebrow" id="trade-label"></p>
+                <h2 id="trade-title"></h2>
+                <p id="trade-date" class="secondary"></p>
+              </div>
+              <span class="badge" id="trade-result"></span>
+            </div>
+            <div class="chain-grid" id="vaults"></div>
+            <div class="flow" id="flow"></div>
+            <div class="demo-links" aria-label="Recorded examples">
+              <span>Jump to</span>
+              <button type="button" data-example="14">Split fill</button>
+              <button type="button" data-example="159">Gated entry</button>
+              <button type="button" data-example="160">Exit after gate</button>
+            </div>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <section id="price-controls" class="section" aria-labelledby="controls-title">
+      <div class="section-header">
+        <h2 id="controls-title">Price controls</h2>
+        <p>Set a tolerance relative to the leader’s fill, then see how it applies on each chain.</p>
+      </div>
+      <div class="tools-grid">
+        <article class="panel panel-pad">
+          <h3>Screen recorded fills</h3>
+          <p class="secondary">Applies the selected price fence to successful v2 fills. Skipped orders are outside this sample.</p>
+          <label class="field-heading" for="fence">Allowed price shortfall <output id="fence-value" for="fence">100 bps</output></label>
+          <input type="range" min="0" max="200" step="1" value="100" id="fence">
+          <div class="range-ends"><span>0 bps</span><span>200 bps</span></div>
+          <div id="screen" class="screen" aria-live="polite"></div>
+        </article>
+        <article class="panel panel-pad">
+          <h3>Paper follow</h3>
+          <p class="secondary">Quote the selected pair at current pool state using the recorded leader fill as a reference. No wallet required.</p>
+          <form id="paper-form">
+            <label class="field-heading" for="paper-amount">Amount to sell <span id="paper-symbol"></span></label>
+            <div class="paper-input">
+              <input type="text" inputmode="decimal" id="paper-amount" required autocomplete="off" value="100">
+              <button class="primary" type="submit" id="quote-button">Quote both chains</button>
+            </div>
+          </form>
+          <div id="paper-results" class="quote-results" role="status" aria-live="polite"></div>
+        </article>
+      </div>
+    </section>
+
+    <section id="delay" class="section" aria-labelledby="delay-title">
+      <div class="section-header">
+        <h2 id="delay-title">Seven-second delay replay</h2>
+        <p>Historical QuoterV2 estimates for the same order size at callback time and seven seconds after the leader’s swap.</p>
+      </div>
+      <article class="panel panel-pad">
+        <div class="tools-grid" id="delay-summary"></div>
+        <div class="replay-divider"></div>
+        <h3 id="delay-trade">Selected trade</h3>
+        <div class="tools-grid" id="delay-results"></div>
+        <p class="methodology" id="delay-method"></p>
+      </article>
+    </section>
+  </main>
+  <footer class="frame footer">
+    <span>Coattail v2 testnet evidence</span>
+    <a href="loops.csv">Download receipts CSV</a>
+    <a href="https://github.com/ashank-crazy/coattail" target="_blank" rel="noreferrer">Source on GitHub</a>
+  </footer>
+</body>
+</html>

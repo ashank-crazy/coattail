@@ -13,6 +13,8 @@
     "trade": "tsx scripts/trade.ts",
     "noise": "tsx scripts/noise.ts",
     "measure": "tsx scripts/measure.ts",
+    "dashboard": "node scripts/build-dashboard.mjs",
+    "replay": "node scripts/replay.mjs",
     "drift": "tsx scripts/drift.ts",
     "verify": "bash scripts/verify.sh"
   },

@@ -16,7 +16,6 @@ import {ISwapRouter02} from "../src/interfaces/ISwapRouter02.sol";
 import {TestToken} from "../src/mocks/TestToken.sol";
 import {MockSystem} from "./mocks/MockSystem.sol";
 import {MockRouter} from "./mocks/MockRouter.sol";
-import {FakeVenue} from "../src/mocks/FakeVenue.sol";
 
 /// @notice Drives the whole loop in one EVM: origin logs -> react() -> callback payloads -> vault swaps.
 ///         Logs are captured with vm.recordLogs and handed to react() the way Reactive Network would, tagged with
@@ -191,15 +190,15 @@ contract CoattailTest is Test {
         _deliver(vm.getRecordedLogs(), BASE);
     }
 
-    /// @dev The leader "trades" through their own contract at a price they pick.
-    function _fakeSwap(address tokenIn, uint256 amountIn, address tokenOut, uint256 amountOut) internal {
-        FakeVenue venue = new FakeVenue();
-        vm.startPrank(leader);
-        TestToken(tokenIn).approve(address(venue), amountIn);
-        vm.recordLogs();
-        venue.swap(tokenIn, amountIn, tokenOut, amountOut);
-        vm.stopPrank();
-        _deliver(vm.getRecordedLogs(), BASE);
+    function _offPoolLogs(address tokenIn, uint256 amountIn, address tokenOut, uint256 amountOut)
+        internal
+        view
+        returns (Vm.Log[] memory logs, address venue)
+    {
+        venue = address(0xBEEF);
+        logs = new Vm.Log[](2);
+        logs[0] = _transferLog(tokenIn, leader, venue, amountIn);
+        logs[1] = _transferLog(tokenOut, venue, leader, amountOut);
     }
 
     /// @dev Delivers every copy callback the contract requested since `from`, through the right chain's proxy.
@@ -268,6 +267,28 @@ contract CoattailTest is Test {
         _follow(vaultB, bob, UNI, 0, 0);
         assertEq(sys.subCount(), subs);
         assertEq(rc.followersOf(leader).length, 2);
+    }
+
+    function test_RefollowKeepsTheShadowBookAndSubscriptions() public {
+        _follow(vaultA, alice, BASE, 0, 60);
+        _runProbeCallbacks();
+        _leaderSwap(address(usdc), address(weth), 1_000e6, WETH_PER_USDC);
+        _leaderSwap(address(weth), address(usdc), 0.5e18, USDC_PER_WETH);
+        (,,,, bool blocked,,,) = rc.followers(0);
+        assertTrue(blocked);
+
+        sys.reset();
+        _follow(vaultA, alice, BASE, 0, 0);
+        (,,,, blocked,,,) = rc.followers(0);
+        assertFalse(blocked);
+        assertEq(rc.followerCount(), 1);
+        assertEq(sys.subCount(), 0);
+        assertEq(sys.unsubCount(), 0);
+        assertEq(sys.cbCount(), 0);
+        assertTrue(rc.known(leader, address(usdc)));
+        _leaderSwap(address(usdc), address(weth), 500e6, WETH_PER_USDC);
+        assertEq(_runCopies(0), 1);
+        assertEq(vaultA.copies(), 1);
     }
 
     function test_SpoofedFollowFromAnotherContractIsIgnored() public {
@@ -443,19 +464,45 @@ contract CoattailTest is Test {
         assertGt(uWeth.balanceOf(address(vaultB)), 0.25e18);
     }
 
+    function test_EntryDeadlineAllowsBoundaryAndKeepsExitsEligible() public {
+        _setupFollowed();
+        vm.warp(100);
+        vm.prank(alice);
+        vaultA.setEntryDeadline(2);
+
+        _leaderSwap(address(usdc), address(weth), 1_000e6, WETH_PER_USDC);
+        assertEq(_decode(_payload(0)).entryRequestedAt, 100);
+        vm.warp(102);
+        assertEq(_runCopies(0), 2);
+        assertEq(vaultA.copies(), 1);
+
+        sys.reset();
+        _leaderSwap(address(usdc), address(weth), 1_000e6, WETH_PER_USDC);
+        CopyOrder memory order = _decode(_payload(0));
+        vm.warp(105);
+        vm.expectEmit(true, true, false, true, address(vaultA));
+        emit CoattailVault.Skipped(order.seq, order.originTx, vaultA.SKIP_ENTRY_EXPIRED(), "");
+        assertEq(_runCopies(0), 2);
+        assertEq(vaultA.copies(), 1);
+        assertEq(usdc.allowance(address(vaultA), address(routerBase)), 0);
+        assertEq(vaultB.copies(), 2);
+
+        sys.reset();
+        _leaderSwap(address(weth), address(usdc), 1e18, USDC_PER_WETH);
+        assertEq(_decode(_payload(0)).entryRequestedAt, 0);
+        vm.warp(120);
+        routerBase.setRate(USDC_PER_WETH);
+        routerUni.setRate(USDC_PER_WETH);
+        assertEq(_runCopies(0), 2);
+        assertEq(weth.balanceOf(address(vaultA)), 0);
+        assertEq(uWeth.balanceOf(address(vaultB)), 0);
+    }
+
     // ================================================================== venue check: only real pools count
 
     function test_FakeVenueTradeIsRejected() public {
-        // The attack: "sell" 1,000 USDC for 1 wei of WETH through your own contract. Copied, it would tell followers
-        // that any price is fine (their floor would round to zero) and let the leader sandwich them.
         _setupFollowed();
-        FakeVenue venue = new FakeVenue();
-        vm.startPrank(leader);
-        usdc.approve(address(venue), 1_000e6);
-        vm.recordLogs();
-        venue.swap(address(usdc), 1_000e6, address(weth), 1);
-        vm.stopPrank();
-        Vm.Log[] memory logs = vm.getRecordedLogs();
+        (Vm.Log[] memory logs, address venue) = _offPoolLogs(address(usdc), 1_000e6, address(weth), 1);
         vm.recordLogs();
         _deliver(logs, BASE);
         Vm.Log[] memory out = vm.getRecordedLogs();
@@ -464,8 +511,8 @@ contract CoattailTest is Test {
             if (out[i].emitter == address(rc) && out[i].topics[0] == CoattailReactive.TradeRejected.selector) {
                 assertEq(address(uint160(uint256(out[i].topics[1]))), leader);
                 (address sentTo, address receivedFrom) = abi.decode(out[i].data, (address, address));
-                assertEq(sentTo, address(venue));
-                assertEq(receivedFrom, address(venue));
+                assertEq(sentTo, venue);
+                assertEq(receivedFrom, venue);
                 rejected = true;
             }
         }
@@ -490,7 +537,8 @@ contract CoattailTest is Test {
 
         // buy again, then "sell" at a fat profit through a fake venue to wipe the streak
         _leaderSwap(address(usdc), address(weth), 1_000e6, WETH_PER_USDC);
-        _fakeSwap(address(weth), rc.shadow(leader, address(weth)), address(usdc), 5_000e6);
+        (Vm.Log[] memory logs,) = _offPoolLogs(address(weth), rc.shadow(leader, address(weth)), address(usdc), 5_000e6);
+        _deliver(logs, BASE);
         (,,, streak,) = rc.scorecard(leader);
         assertEq(streak, 1, "a fake win must not count");
     }
@@ -505,6 +553,31 @@ contract CoattailTest is Test {
         _deliver(logs, BASE);
         assertEq(rc.seq(), 0);
         assertEq(sys.cbCount(), 0);
+    }
+
+    function test_ZeroTransferDoesNotObscureDirectPoolFill() public {
+        _setupFollowed();
+        address pool = routerBase.poolFor(address(usdc), address(weth), 3000);
+        Vm.Log[] memory logs = new Vm.Log[](3);
+        logs[0] = _transferLog(address(usdc), leader, address(0xBEEF), 0);
+        logs[1] = _transferLog(address(usdc), leader, pool, 1_000e6);
+        logs[2] = _transferLog(address(weth), pool, leader, 0.5e18);
+        _deliver(logs, BASE);
+        assertEq(rc.seq(), 1);
+        assertEq(sys.cbCount(), 2);
+    }
+
+    function test_MixedCounterpartiesCannotSetTheFillPrice() public {
+        _setupFollowed();
+        address pool = routerBase.poolFor(address(usdc), address(weth), 3000);
+        Vm.Log[] memory logs = new Vm.Log[](3);
+        logs[0] = _transferLog(address(usdc), leader, pool, 1_000e6);
+        logs[1] = _transferLog(address(usdc), leader, address(0xBEEF), 100e6);
+        logs[2] = _transferLog(address(weth), pool, leader, 0.5e18);
+        _deliver(logs, BASE);
+        assertEq(rc.seq(), 0);
+        assertEq(sys.cbCount(), 0);
+        assertEq(rc.shadow(leader, address(usdc)), 2_900e6);
     }
 
     function test_WrongPairsPoolIsRejected() public {

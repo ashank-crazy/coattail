@@ -6,7 +6,7 @@
 //   copy     the Copied / Skipped event in each follower's vault     (Base: ms; Unichain: 1 s resolution)
 //
 // Writes loops.csv, summary.json and SUMMARY.md to evidence/ (or EVIDENCE_DIR).
-import { writeFileSync, mkdirSync } from "node:fs";
+import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { createPublicClient, decodeErrorResult, http, parseEventLogs, type Abi, type Address, type Chain, type Hash, type Hex, type Log, type PublicClient } from "viem";
 import { baseSepolia, unichainSepolia, lasna, ROOT, artifact, pub, loadDeployment, explorer, type ChainDeployment } from "./lib.js";
@@ -16,6 +16,10 @@ const rcAbi = artifact("CoattailReactive").abi;
 const vaultAbi = artifact("CoattailVault").abi;
 const OUT = process.env.EVIDENCE_DIR ?? join(ROOT, "evidence");
 mkdirSync(OUT, { recursive: true });
+const journal = process.env.TRADE_JOURNAL;
+const sampleOrigins = journal
+  ? new Set(readFileSync(journal, "utf8").trim().split(/\r?\n/).filter(Boolean).map(line => String(JSON.parse(line).hash).toLowerCase()))
+  : undefined;
 
 const logsClient = (chain: Chain, url?: string): PublicClient =>
   url ? (createPublicClient({ chain, transport: http(url, { retryCount: 5 }) }) as PublicClient) : pub(chain);
@@ -65,7 +69,7 @@ async function startBlock(chain: Chain, hash: unknown): Promise<bigint> {
 
 type Ev = Log & { eventName: string; args: Record<string, any> };
 
-const VAULT_SKIP: Record<number, string> = { 1: "not following", 2: "duplicate", 3: "token not allowed", 4: "nothing to sell", 5: "swap failed", 6: "too small to price-guard" };
+const VAULT_SKIP: Record<number, string> = { 1: "not following", 2: "duplicate", 3: "token not allowed", 4: "nothing to sell", 5: "swap failed", 6: "too small to price-guard", 7: "entry expired" };
 const REACTIVE_SKIP: Record<number, string> = { 1: "entry gate", 2: "unsupported token", 3: "unsized trade" };
 
 function vaultSkip(ev: Ev): string {
@@ -119,7 +123,9 @@ async function main() {
   const baseCopies = byOrigin(baseVault);
   const uniCopies = byOrigin(uniVault);
   const isLeader = (l: Ev) => !d.leader || (l.args.leader as Address).toLowerCase() === d.leader.toLowerCase();
-  const trades = rcLogs.filter((l) => l.eventName === "LeaderTrade" && isLeader(l));
+  const trades = rcLogs.filter((l) => l.eventName === "LeaderTrade" && isLeader(l)
+    && (!sampleOrigins || sampleOrigins.has(String(l.args.originTx).toLowerCase())));
+  const sampleReactions = sampleOrigins ? new Set(trades.map((trade) => trade.transactionHash)) : undefined;
   const followerIds = new Map<string, number>();
   for (const l of rcLogs) {
     if (l.eventName !== "Followed") continue;
@@ -233,12 +239,14 @@ async function main() {
 
   // Gates that closed, and on which follower
   const gates = rcLogs
-    .filter((l) => l.eventName === "EntriesBlocked" && isLeader(l) && followerIds.has(String(l.args.followerId)))
+    .filter((l) => l.eventName === "EntriesBlocked" && isLeader(l) && followerIds.has(String(l.args.followerId))
+      && (!sampleReactions || sampleReactions.has(l.transactionHash)))
     .map((l) => ({ chainId: followerIds.get(String(l.args.followerId)), reason: Number(l.args.reason) === 1 ? "losing streak" : "quick flip", tx: l.transactionHash! }));
 
   // Trades Coattail refused to treat as trades: the tokens did not go through the Uniswap v3 pool for the pair
   const rejected = rcLogs
-    .filter((l) => l.eventName === "TradeRejected" && isLeader(l))
+    .filter((l) => l.eventName === "TradeRejected" && isLeader(l)
+      && (!sampleOrigins || sampleOrigins.has(String(l.args.originTx).toLowerCase())))
     .map((l) => {
       const originTx = (l.args.originTx as string).toLowerCase();
       const delivered = baseCopies.has(originTx) || uniCopies.has(originTx);

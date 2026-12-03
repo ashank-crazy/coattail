@@ -57,4 +57,8 @@ One leader swap filled in both follower vaults after **1.0 s on Base** and **abo
 
 ## Craft
 
-The 33 unit tests cover pool validation, gate behavior and dust skips, including local rejection of a synthetic fill. Two fuzz tests exercised 2,048 inputs across price limits and maximum position sizing. The Base Sepolia fork test exercises real Uniswap v3 contracts. The measurement script uses on-chain timestamps and events to reproduce callback latency and execution quality. [Verification guide](https://github.com/ashank-crazy/coattail/blob/main/VERIFY.md)
+The wallet-free copy explorer pairs the leader’s receipt with both vault outcomes and explains their different decisions. Its price slider screens recorded fills, and paper follow quotes both current testnet pools without submitting a trade. In the historical replay, 75 of 237 matched quotes moved outside the 1% fence by the seven-second snapshot. Later pool state can include the actual earlier copy. [Explorer and replay](https://github.com/ashank-crazy/coattail#copy-explorer)
+
+The v3 vaults enforce a four-second entry deadline from Lasna’s request. Exit orders remain subject to the existing vault checks. On the same 24 leader swaps, Base callbacks had a v3 median of **1.40 s** and p90 of **1.80 s**, compared with **1.60 s** and **2.20 s** for v2. The earlier v2 run also had a 1.40 s Base median. All 12 v3 addresses have Sourcify exact matches. [v3 deployment](https://github.com/ashank-crazy/coattail/blob/main/deployments/testnet-v3.json) · [Paired timing](https://github.com/ashank-crazy/coattail/blob/main/evidence/latency/README.md)
+
+The 37 unit tests cover pool validation, gate behavior, entry expiry, and dust skips. Two fuzz tests exercised 2,048 inputs across price limits and maximum position sizing. The Base Sepolia fork test uses real Uniswap v3. [Verification guide](https://github.com/ashank-crazy/coattail/blob/main/VERIFY.md)

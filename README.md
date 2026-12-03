@@ -8,6 +8,17 @@ Built for the [Reactive Omni Buildathon](https://dorahacks.io/hackathon/reactive
 
 **[Testnet evidence](#measured-on-testnet)** · **[Verify every claim](VERIFY.md)** · **[Mainnet latency study](evidence/mainnet/DRIFT.md)** · Demo video: <!-- VIDEO -->
 
+## Copy explorer
+
+Browse 168 recorded leader trades and follow each receipt from Base through Lasna to both vaults. Start with trade 14, which filled on Base in 1.0 s and hit the price fence on Unichain in 1.2 s. The explorer also includes the quick-flip gate and the subsequent copied exit, a price-fence slider, and live read-only paper quotes for both pools. [Explorer source](dashboard/) · [Recorded loops](evidence/loops.csv)
+
+```bash
+npm run dashboard
+python3 -m http.server 49132 --bind 127.0.0.1 --directory dashboard/dist
+```
+
+Open [the local explorer](http://127.0.0.1:49132/). Live paper quotes use the selected trade’s leader fill as a reference. At 50 bps the historical screen finds 65 of 132 completed Base fills and 90 of 105 Unichain fills inside the tighter fence using raw token amounts.
+
 ## The problem
 
 Copy-trading is how a lot of people trade on-chain: follow a wallet that knows what it's doing and buy what it buys. Today that means a Telegram bot that holds your private key or an unlimited approval on your tokens, and runs a server that watches the leader for you. Those bots get drained. [Maestro](https://www.theblock.co/news/ecosystems/2023-10-25-maestro-telegram-bot-suffers-a-contract-exploit-500000-of-eth-stolen-259338) lost about 280 ETH of users' funds through its router in October 2023, [Unibot](https://www.rekt.news/unibot-rekt) about $640k a week later, and [Banana Gun](https://www.theblock.co/post/318074/banana-gun-exploit-refund) refunded about $3M after an exploit in September 2024.
@@ -69,6 +80,14 @@ Only you can withdraw. There is no key, server or approval anywhere that someone
 
 <!-- TESTNET_RESULTS -->
 
+### v3 entry deadline and paired timing
+
+Each v3 vault owner can set the maximum age of an entry since Lasna requested its callback. The two v3 demo vaults use four seconds, with whole-second chain timestamps. Exits still go through the vault’s existing price and size checks. Re-following the same leader updates the gates without dropping subscriptions or resetting the balance book, and the origin check tries the demo pools’ fee tier first. [v3 deployment and settings](deployments/testnet-v3.json)
+
+Over 24 identical leader swaps sent to both versions, Base’s median callback latency was **1.60 s on v2 and 1.40 s on v3**. Base p90 moved from **2.20 s to 1.80 s**. On Unichain the medians were **2.5 s and 1.8 s**, measured to about a second, and both vaults recorded refusals in this timing sample. The earlier 168-trade Base median was also 1.40 s. [Paired timing and limitations](evidence/latency/README.md)
+
+In a separate historical replay of the 237 completed v2 copies, **75 quotes** moved outside the 1% price fence between the callback snapshot and the seven-second snapshot. The same order size was quoted at both blocks. The later pool state can include the effect of the actual earlier copy. [Historical quote pairs](evidence/delay-replay.json)
+
 ### v2 run
 
 The leader traded on Base Sepolia with one follower vault on Base Sepolia and one on Unichain Sepolia. The run includes regular swaps, a quick-flip scenario and a losing-streak scenario. `npm run measure` joins contract events and block timestamps across all three chains. [Full results](evidence/SUMMARY.md) · [Loop data](evidence/loops.csv)
@@ -98,7 +117,7 @@ The first testnet run tracked **322 leader trades** and delivered **460 callback
 
 ## Deployed contracts
 
-All 12 Coattail contracts and test tokens have exact matches on Sourcify. Recheck them with `npm run verify`. [Deployment record](deployments/testnet.json)
+The v2 addresses below back the 168-trade dataset. The v3 addresses back the paired timing and entry-deadline feature. All 12 addresses on each deployment record returned Sourcify exact matches, including six reused test tokens. [v2 deployment](deployments/testnet.json) · [v3 deployment](deployments/testnet-v3.json)
 
 | Contract | Chain | Address |
 |---|---|---|
