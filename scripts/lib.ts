@@ -73,6 +73,10 @@ export const FUNDING = {
 };
 
 /** Addresses that are not ours: Uniswap v3 and Reactive's callback proxies, per chain. */
+// Uniswap v3's pool init code hash. CoattailReactive derives pool addresses from it to tell a real swap from a fake one.
+// Checked on Base Sepolia: the factory's cWETH/cUSDC and cMEME/cUSDC pools sit exactly where it puts them.
+export const POOL_INIT_CODE_HASH = "0xe34f199b19b2b4f47f68442619d555527d244f78a3297ea89325f843f87b8b54" as const;
+
 export const EXTERNAL = {
   [baseSepolia.id]: {
     proxy: "0x476F44b11F5C942c58f4c8E3d0300E5710743585" as Address,

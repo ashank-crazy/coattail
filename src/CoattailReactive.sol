@@ -49,6 +49,11 @@ contract CoattailReactive is AbstractReactive {
     // ------------------------------------------------------------------ configuration
     address public immutable owner;
     uint256 public immutable originChainId;
+    /// @dev Uniswap v3 factory on the origin chain and its pool init code hash. A leader trade counts only if both legs
+    ///      went to and came from the pool these derive for that token pair, so a leader cannot fake a fill through
+    ///      their own contract to set the price followers accept.
+    address public immutable v3Factory;
+    bytes32 public immutable poolInitCodeHash;
     address public probe;
 
     struct TokenInfo {
@@ -91,6 +96,8 @@ contract CoattailReactive is AbstractReactive {
         bool outKnown;
         address inToken;
         uint256 inAmt;
+        address outTo; // where the first outflow went
+        address inFrom; // where the first inflow came from
         bool done;
     }
 
@@ -131,6 +138,9 @@ contract CoattailReactive is AbstractReactive {
     event CopySkipped(uint256 indexed followerId, uint64 indexed seq, uint8 reason);
     event EntriesBlocked(uint256 indexed followerId, address indexed leader, uint8 reason);
     event TradeUnsized(address indexed leader, uint64 indexed seq);
+    /// @dev The leader's tokens did not go to and come from one Uniswap v3 pool for the pair. Nothing is copied and
+    ///      the scorecard is untouched, so a fake fill can neither set followers' prices nor reset a losing streak.
+    event TradeRejected(address indexed leader, bytes32 indexed originTx, address sentTo, address receivedFrom);
     event FollowRejected(uint256 indexed chainId, address indexed vault, address indexed leader);
 
     error NotOwner();
@@ -140,9 +150,11 @@ contract CoattailReactive is AbstractReactive {
         _;
     }
 
-    constructor(uint256 originChainId_) payable {
+    constructor(uint256 originChainId_, address v3Factory_, bytes32 poolInitCodeHash_) payable {
         owner = msg.sender;
         originChainId = originChainId_;
+        v3Factory = v3Factory_;
+        poolInitCodeHash = poolInitCodeHash_;
     }
 
     // ================================================================== owner setup (called on Reactive Network)
@@ -334,13 +346,15 @@ contract CoattailReactive is AbstractReactive {
         address to = address(uint160(log_.topic2));
         if (from == to) return;
         uint256 amount = abi.decode(log_.data, (uint256));
-        if (watching[from]) _leg(from, log_.contractAddress, amount, false, log_);
-        if (watching[to]) _leg(to, log_.contractAddress, amount, true, log_);
+        if (watching[from]) _leg(from, log_.contractAddress, amount, false, to, log_);
+        if (watching[to]) _leg(to, log_.contractAddress, amount, true, from, log_);
     }
 
     /// @dev One leg of a possible trade. Logs of one transaction arrive together and in order, so a single pending
     ///      slot per leader, keyed by tx hash, is enough to pair an outflow with an inflow.
-    function _leg(address leader, address token, uint256 amount, bool inflow, LogRecord calldata log_) internal {
+    function _leg(address leader, address token, uint256 amount, bool inflow, address counterparty, LogRecord calldata log_)
+        internal
+    {
         Pending storage p = pending[leader];
         if (p.txHash != log_.txHash) {
             delete pending[leader];
@@ -369,6 +383,7 @@ contract CoattailReactive is AbstractReactive {
             if (p.inToken == address(0)) {
                 p.inToken = token;
                 p.inAmt = amount;
+                p.inFrom = counterparty;
             } else if (p.inToken == token) {
                 p.inAmt += amount;
             }
@@ -378,6 +393,7 @@ contract CoattailReactive is AbstractReactive {
                 p.outAmt = amount;
                 p.outBalBefore = before;
                 p.outKnown = wasKnown && amount <= before;
+                p.outTo = counterparty;
             } else if (p.outToken == token) {
                 p.outAmt += amount;
             }
@@ -385,8 +401,26 @@ contract CoattailReactive is AbstractReactive {
 
         if (p.inToken != address(0) && p.outToken != address(0) && p.inToken != p.outToken) {
             p.done = true;
+            if (p.outTo != p.inFrom || !_isPool(p.outToken, p.inToken, p.outTo)) {
+                emit TradeRejected(leader, bytes32(log_.txHash), p.outTo, p.inFrom);
+                return;
+            }
             _onTrade(leader, p, log_);
         }
+    }
+
+    /// @dev True if `who` is the Uniswap v3 pool for (a, b) at any standard fee tier. Pure CREATE2 arithmetic, so it
+    ///      works inside the ReactVM, which cannot read the origin chain's state.
+    function _isPool(address a, address b, address who) internal view returns (bool) {
+        (address t0, address t1) = a < b ? (a, b) : (b, a);
+        uint24[4] memory fees = [uint24(100), 500, 3000, 10_000];
+        for (uint256 i; i < 4; ++i) {
+            bytes32 h = keccak256(
+                abi.encodePacked(hex"ff", v3Factory, keccak256(abi.encode(t0, t1, fees[i])), poolInitCodeHash)
+            );
+            if (address(uint160(uint256(h))) == who) return true;
+        }
+        return false;
     }
 
     // ------------------------------------------------------------------ trades

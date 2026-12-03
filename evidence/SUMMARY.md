@@ -1,36 +1,33 @@
 # Measured loops
 
-Generated 2026-12-03T12:37:43.596Z by `npm run measure` from on-chain data only. Rows: [loops.csv](loops.csv).
+Generated 2026-12-03T13:32:23.679Z by `npm run measure` from on-chain data only. Rows: [loops.csv](loops.csv).
 
 | | Base Sepolia follower | Unichain Sepolia follower |
 |---|---|---|
-| Leader trades seen by Coattail | 322 | 322 |
-| Callbacks delivered to the vault | 230 | 230 |
-| &nbsp;&nbsp;copied | 155 | 143 |
-| &nbsp;&nbsp;refused by the vault | 75 (38 price fence, 37 nothing to sell) | 87 (43 price fence, 44 nothing to sell) |
-| Held back by the follower's own gate (no callback) | 92 | 92 |
-| Lost (no callback and no reason) | 0 | 0 |
-| Loop latency, median | 1.20 s (6 blocks) | 2.0 s (±1 s) |
-| Loop latency, p90 | 1.60 s | 2.6 s |
-| Loop latency, min / max | 0.60 / 28.20 s | 1.0 / 4.2 s |
-| Price vs the leader's fill, median / p90 | 48.5 / 90.8 bps | -61.8 / 69.5 bps |
+| Leader trades seen by Coattail | 168 | 168 |
+| Callbacks delivered to the vault | 166 | 166 |
+| &nbsp;&nbsp;copied | 132 | 105 |
+| &nbsp;&nbsp;refused by the vault | 34 (30 price fence, 4 nothing to sell) | 61 (55 price fence, 6 nothing to sell) |
+| Held back by the follower's entry gate | 2 | 2 |
+| No callback requested for other reasons | 0 | 0 |
+| Requested callbacks with no vault outcome | 0 | 0 |
+| Loop latency, median | 1.40 s (7 blocks) | 2.0 s (±1 s) |
+| Loop latency, p90 | 1.80 s | 2.4 s |
+| Loop latency, min / max | 0.60 s / 6.60 s | 1.0 s / 2.8 s |
+| Price vs the leader's fill, median / p90 | 50.2 bps / 84.2 bps | -74.0 bps / 64.8 bps |
 
-Latency runs from the leader's block to the follower's block. Base Sepolia blocks carry millisecond timestamps; Unichain and Lasna blocks carry whole seconds. Shortfall is how much less the follower got per unit sold than the leader did; negative means the follower did better. It leaves out dust copies (16 on Base, 17 on Unichain): a few wei sold, rounding to a zero price floor. On Base the follower trades in the pool the leader just moved, so the leader's own price impact shows up here; the vault's 1% fence is the cap.
+Latency runs from the leader's block to the follower's block for every delivered callback, including vault refusals. Base Sepolia blocks carry millisecond timestamps. Unichain and Lasna blocks carry whole seconds. For completed copies, shortfall measures how much less the follower received per unit sold than the leader did. A negative value means the follower received more. The shortfall calculation excludes copies that rounded to a zero minimum output (0 on Base, 0 on Unichain). On Base the follower trades in the same pool the leader just moved. The vault enforces a 1% price fence against the leader's fill.
 
 ## Gates that closed
 
-- Base Sepolia follower, quick flip: [0x0d0fded213952fae550dc4f4327de871afb4642cc439e78462d9bb04df96ee67](https://lasna.reactscan.net/tx/0x0d0fded213952fae550dc4f4327de871afb4642cc439e78462d9bb04df96ee67)
-- Unichain Sepolia follower, quick flip: [0x0d0fded213952fae550dc4f4327de871afb4642cc439e78462d9bb04df96ee67](https://lasna.reactscan.net/tx/0x0d0fded213952fae550dc4f4327de871afb4642cc439e78462d9bb04df96ee67)
-- Base Sepolia follower, losing streak: [0x31cb331fa1d382f2efcb8097d71fa69206982857ed407baf7ca77e3f07d35f47](https://lasna.reactscan.net/tx/0x31cb331fa1d382f2efcb8097d71fa69206982857ed407baf7ca77e3f07d35f47)
-- Unichain Sepolia follower, losing streak: [0x31cb331fa1d382f2efcb8097d71fa69206982857ed407baf7ca77e3f07d35f47](https://lasna.reactscan.net/tx/0x31cb331fa1d382f2efcb8097d71fa69206982857ed407baf7ca77e3f07d35f47)
-- Base Sepolia follower, quick flip: [0xa4137642471e0a84442d7b62a3710b0a591a3224a4ee5a1f90447c273ddeebee](https://lasna.reactscan.net/tx/0xa4137642471e0a84442d7b62a3710b0a591a3224a4ee5a1f90447c273ddeebee)
-- Unichain Sepolia follower, quick flip: [0xa4137642471e0a84442d7b62a3710b0a591a3224a4ee5a1f90447c273ddeebee](https://lasna.reactscan.net/tx/0xa4137642471e0a84442d7b62a3710b0a591a3224a4ee5a1f90447c273ddeebee)
-- Base Sepolia follower, quick flip: [0x0c74d341853730893fd9ae568fe46645ef80be47acbce4cd1d010214cddd1e9a](https://lasna.reactscan.net/tx/0x0c74d341853730893fd9ae568fe46645ef80be47acbce4cd1d010214cddd1e9a)
-- Unichain Sepolia follower, quick flip: [0x0c74d341853730893fd9ae568fe46645ef80be47acbce4cd1d010214cddd1e9a](https://lasna.reactscan.net/tx/0x0c74d341853730893fd9ae568fe46645ef80be47acbce4cd1d010214cddd1e9a)
+- Base Sepolia follower, quick flip: [0x614356905a93184efe8dfac0d558511bcf2088148624ac7ecabfba9a712f7915](https://lasna.reactscan.net/tx/0x614356905a93184efe8dfac0d558511bcf2088148624ac7ecabfba9a712f7915)
+- Unichain Sepolia follower, quick flip: [0x614356905a93184efe8dfac0d558511bcf2088148624ac7ecabfba9a712f7915](https://lasna.reactscan.net/tx/0x614356905a93184efe8dfac0d558511bcf2088148624ac7ecabfba9a712f7915)
+- Base Sepolia follower, losing streak: [0xfe0b3286b1e89ffad71e8a2ea6e7fa91875e17cea77404cf48c15bed1a93ed70](https://lasna.reactscan.net/tx/0xfe0b3286b1e89ffad71e8a2ea6e7fa91875e17cea77404cf48c15bed1a93ed70)
+- Unichain Sepolia follower, losing streak: [0xfe0b3286b1e89ffad71e8a2ea6e7fa91875e17cea77404cf48c15bed1a93ed70](https://lasna.reactscan.net/tx/0xfe0b3286b1e89ffad71e8a2ea6e7fa91875e17cea77404cf48c15bed1a93ed70)
 
 ## One loop, end to end
 
-- Origin, the leader's swap: [0xc8923190bb99c4f9a94965e709cf6bac64e785351cb1d6457d860841358f53e9](https://sepolia.basescan.org/tx/0xc8923190bb99c4f9a94965e709cf6bac64e785351cb1d6457d860841358f53e9)
-- Reactive transaction on Lasna: [0x3d7180a140ec22d9652568fa4af14a8836e0d702a6f42ae6a15b2ab7832cc51e](https://lasna.reactscan.net/tx/0x3d7180a140ec22d9652568fa4af14a8836e0d702a6f42ae6a15b2ab7832cc51e)
-- Callback, copy on Base Sepolia: [0xb1c676c86fa6a5a62ffcbb5f70b8c710e453e239e48ccddde6ed71e037dda804](https://sepolia.basescan.org/tx/0xb1c676c86fa6a5a62ffcbb5f70b8c710e453e239e48ccddde6ed71e037dda804) — 800 ms, 4 blocks
-- Callback, copy on Unichain Sepolia: [0x5b7d95aa82ae24db336d2e61be6fc3c4d2c4d59af74e34772dbeccd3b56036db](https://sepolia.uniscan.xyz/tx/0x5b7d95aa82ae24db336d2e61be6fc3c4d2c4d59af74e34772dbeccd3b56036db) — 1.8 s
+- Origin, the leader's swap: [0xfe58f7ce51b4d7ee7cae48f8120c06007fb491cf5fc1d8287930f96044af5a90](https://sepolia.basescan.org/tx/0xfe58f7ce51b4d7ee7cae48f8120c06007fb491cf5fc1d8287930f96044af5a90)
+- Reactive transaction on Lasna: [0xf89124389be567401fb46f3bc2701fd64a102fef6d89214f17f62b1cac60d03b](https://lasna.reactscan.net/tx/0xf89124389be567401fb46f3bc2701fd64a102fef6d89214f17f62b1cac60d03b)
+- Callback, copy on Base Sepolia: [0x53a1dcae2de7190f7a479cb5aabd4538823649b4148cce40df4a7bb9a774b60a](https://sepolia.basescan.org/tx/0x53a1dcae2de7190f7a479cb5aabd4538823649b4148cce40df4a7bb9a774b60a) — 1000 ms, 5 blocks
+- Callback, copy on Unichain Sepolia: [0x65f4a26928375a468b8ccafa5e2f1ef757035e0e08e0f7f94ab4ed44ed906fe4](https://sepolia.uniscan.xyz/tx/0x65f4a26928375a468b8ccafa5e2f1ef757035e0e08e0f7f94ab4ed44ed906fe4) — 2.2 s

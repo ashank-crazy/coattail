@@ -1,16 +1,18 @@
 # Coattail
 
-**Copy a trader without giving anyone your keys.** When the trader you follow swaps on Base, Reactive Network makes the same move with your own money, in your own vault, on Base or Unichain, about a second later (median 1.2 s on Base, 2.0 s on Unichain, over 460 measured loops), and never at a worse price than you allow.
+**Copy a trader without giving anyone your keys.** Coattail uses Reactive Network to mirror supported swaps from Base into your own vault on Base or Unichain. Each vault enforces your price and position limits, and Coattail checks that a direct fill came from a recognized Uniswap v3 pool before requesting a copy.
+
+In the v2 testnet run, Coattail delivered **332 callbacks** from 168 leader trades. Median callback latency was **1.40 s on Base Sepolia** and **2.0 s on Unichain Sepolia**. [Measured results](evidence/SUMMARY.md)
 
 Built for the [Reactive Omni Buildathon](https://dorahacks.io/hackathon/reactive-omni-buildathon/detail), track **Every Second Counts**.
 
-**[Measured results](evidence/SUMMARY.md)** · **[Verify every claim](VERIFY.md)** · **[Mainnet latency study](evidence/mainnet/DRIFT.md)** · Demo video: <!-- VIDEO -->
+**[Testnet evidence](#measured-on-testnet)** · **[Verify every claim](VERIFY.md)** · **[Mainnet latency study](evidence/mainnet/DRIFT.md)** · Demo video: <!-- VIDEO -->
 
 ## The problem
 
 Copy-trading is how a lot of people trade on-chain: follow a wallet that knows what it's doing and buy what it buys. Today that means a Telegram bot that holds your private key or an unlimited approval on your tokens, and runs a server that watches the leader for you. Those bots get drained. [Maestro](https://www.theblock.co/news/ecosystems/2023-10-25-maestro-telegram-bot-suffers-a-contract-exploit-500000-of-eth-stolen-259338) lost about 280 ETH of users' funds through its router in October 2023, [Unibot](https://www.rekt.news/unibot-rekt) about $640k a week later, and [Banana Gun](https://www.theblock.co/post/318074/banana-gun-exploit-refund) refunded about $3M after an exploit in September 2024.
 
-And copying is a race. We measured it on Base mainnet: after a swap moves a pool by 1% or more, the price keeps moving the same way as others pile in. A copy that lands **1 s** after the leader pays a trimmed mean of **43 bps** more than the leader's post-trade price, and **about 46 bps** at 1.2 s, Coattail's measured median. At **7 s** it pays **106 bps**, and at **10 s** it pays **128 bps** ([study](evidence/mainnet/DRIFT.md), 10,176 moves over 6 hours of every Uniswap v4 swap on Base). The old Reactive Network had ~7 s blocks, so a loop through it landed at least 7 s behind. Reactive Omni's ~1 s blocks are what make an on-chain copy-trader worth using.
+Copying is time-sensitive. In a six-hour sample of Base mainnet Uniswap v4 swaps, we tracked prices after 10,176 large moves. Relative to the leader's post-trade price, the trimmed mean cost of waiting was **43 bps at 1 s**, **106 bps at 7 s**, and **128 bps at 10 s**. The study measures pool price drift, before the copy's own price impact. [Base mainnet study](evidence/mainnet/DRIFT.md)
 
 ## What Coattail does
 
@@ -21,8 +23,8 @@ sequenceDiagram
     participant VB as Your vault (Base Sepolia)
     participant VU as Your vault (Unichain Sepolia)
     L->>L: swaps on Uniswap v3 (any router)
-    L-->>R: Transfer logs: USDC out, WETH in, same tx
-    R->>R: "that's a trade: sold 25% of their USDC for WETH at price P"
+    L-->>R: Transfer logs: USDC out to the pool, WETH in from the pool, same tx
+    R->>R: "that's a real trade: sold 25% of their USDC for WETH at price P"
     R-->>VB: callback: sell 25% of your USDC for WETH, no worse than P - 1%
     R-->>VU: callback: same, with the Unichain tokens
     VB->>VB: swaps on Uniswap v3, or refuses and says why
@@ -31,20 +33,21 @@ sequenceDiagram
 
 1. **You open a vault** on Base Sepolia or Unichain Sepolia through that chain's `CoattailHub`, deposit, set your limits, and call `follow(leader)`. That emits an event on your own chain. You never touch Reactive Network.
 2. **`CoattailReactive` sees the Follow event** and subscribes to the leader's token transfers on Base. When the first follower arrives it starts watching; when the last one leaves it unsubscribes.
-3. **The leader trades**, through any router, aggregator or DEX. Coattail sees the trade as two ERC-20 transfers in one transaction: a listed token out, another in.
-4. **It sizes the copy as a share of the holding.** It keeps a shadow book of the leader's balances, so "sold 1,000 USDC" becomes "sold 25% of their USDC". You then sell 25% of yours, whatever your size.
-5. **It sends each follower's vault a callback** with the leader's actual fill. The vault swaps on Uniswap v3 at no worse than the leader's price minus your tolerance, or skips and records why.
+3. **The leader trades** directly through a Uniswap v3 pool. Coattail pairs the two listed-token transfers in the same transaction and checks that both sides match the pool.
+4. **It sizes the copy as a share of the holding.** Coattail keeps a shadow book of the leader's balances, so selling 1,000 USDC from a balance of 4,000 means a 25% copy. Your vault applies that fraction to your own holding, subject to your position cap.
+5. **It sends a callback to each eligible follower's vault** with the leader's fill. The vault swaps on Uniswap v3 subject to its minimum output or records why it skipped.
 
 ### The reactive contract does the work
 
 The contract on Reactive Network is the whole copy engine. Without it you would need exactly the bot people get drained through.
 
-- **Trade detection from logs alone.** A trade is a transaction in which one listed token leaves the leader and another arrives. It pairs the two legs by transaction hash, in either order (Uniswap v3 pays out before it pulls payment). Plain transfers, spam tokens and NFTs are ignored. Router-agnostic, verified against real Uniswap v3 in a [fork test](test/Fork.t.sol).
+- **Trade detection from logs alone.** Coattail pairs outgoing and incoming transfers of listed ERC-20s by transaction hash. It handles either log order, including Uniswap v3 paying out before it pulls payment. The detection works with direct swaps through different routers. The fork test exercises it against real Uniswap v3 contracts. [Fork test](test/Fork.t.sol)
+- **Pool validation.** Coattail checks that the recorded counterparty on each side matches the same Uniswap v3 pool derived from the factory, token pair and a supported fee tier. CREATE2 address derivation lets the ReactVM perform the check from logs and configuration. When the check fails, the engine emits `TradeRejected` and leaves the scorecard and copy queue unchanged. The test suite covers direct fills and synthetic fills from unrecognized venues. [Verification tests](VERIFY.md#1-the-code-does-what-it-says)
 - **A shadow book of the leader's balances**, kept current from the same transfer logs. A reactive contract can read logs but not state, so `CoattailProbe` on Base turns state into a log: Coattail asks it by callback to read the leader's real `balanceOf` and emit it. If an outflow ever exceeds what the book says the leader holds (we missed an inflow), Coattail stops trusting that balance, skips the copy rather than guess, and re-reads.
 - **A scorecard per leader**, from the leader's own fills: average cost, wins, losses, losing streak, realized P&L. Two gates use it.
   - **Losing streak:** after N losing exits in a row, stop following them *into* new positions.
   - **Quick flip:** if they sell within T seconds of buying, the shape of a pump-and-dump onto followers, stop following them in.
-  - **Exits are never gated.** If the leader sells, you sell, so you are never left holding what they dumped. Re-follow to reopen the gates.
+  - **Exit orders bypass entry gates.** Vault limits still apply to exits. Re-follow to reopen the gates.
 - **Dynamic subscriptions**, driven by Follow and Unfollow events on the destination chains.
 - **Cross-chain fan-out.** One leader trade on Base becomes a copy on Base and a copy on Unichain, mapped to each chain's tokens.
 
@@ -54,10 +57,11 @@ Whatever the reactive contract asks, `CoattailVault`:
 
 - only trades tokens you allowed,
 - never sells more than `maxFractionBps` of a holding in one copy,
-- never accepts a price worse than the leader's fill minus `fenceBps`. This is also what makes front-running followers unprofitable: push the price past the fence and the copies simply don't happen,
+- sets the router's minimum output from the leader's fill and your `fenceBps`,
 - ignores orders for a leader you no longer follow, and never runs the same order twice,
 - accepts calls only from Reactive's callback proxy on behalf of this one reactive contract,
-- never reverts on a bad trade: it records a `Skipped` event with the reason, so a failed copy costs nothing extra and is visible.
+- skips a copy so small that its price floor rounds to zero, because nothing would guard its price,
+- records a `Skipped` event when a vault rule blocks a copy or the router refuses the swap.
 
 Only you can withdraw. There is no key, server or approval anywhere that someone else controls.
 
@@ -65,69 +69,51 @@ Only you can withdraw. There is no key, server or approval anywhere that someone
 
 <!-- TESTNET_RESULTS -->
 
-The leader made 322 trades on Base Sepolia, with background traders moving both pools. Two follower vaults copied them, one on Base Sepolia and one on Unichain Sepolia. Every number below comes from block timestamps and events read back from all three chains by `npm run measure` ([evidence/SUMMARY.md](evidence/SUMMARY.md), every row in [evidence/loops.csv](evidence/loops.csv)).
+### v2 run
 
-| | Base Sepolia follower | Unichain Sepolia follower |
-|---|---|---|
-| Leader trades seen by Coattail | 322 | 322 |
-| Callbacks delivered to the vault | 230 | 230 |
-| &nbsp;&nbsp;copied | 155 | 143 |
-| &nbsp;&nbsp;refused by the vault | 75 (38 price fence, 37 nothing to sell) | 87 (43 price fence, 44 nothing to sell) |
-| Held back by the follower's own gate (no callback) | 92 | 92 |
-| Lost (no callback and no reason) | 0 | 0 |
-| Loop latency, median | 1.20 s (6 blocks) | 2.0 s (±1 s) |
-| Loop latency, p90 | 1.60 s | 2.6 s |
-| Loop latency, min / max | 0.60 / 28.20 s | 1.0 / 4.2 s |
-| Price vs the leader's fill, median / p90 | 48.5 / 90.8 bps | -61.8 / 69.5 bps |
+The leader traded on Base Sepolia with one follower vault on Base Sepolia and one on Unichain Sepolia. The run includes regular swaps, a quick-flip scenario and a losing-streak scenario. `npm run measure` joins contract events and block timestamps across all three chains. [Full results](evidence/SUMMARY.md) · [Loop data](evidence/loops.csv)
 
-Latency runs from the leader's block to the follower's block. Base Sepolia blocks carry millisecond timestamps; Unichain and Lasna blocks carry whole seconds. Shortfall is how much less the follower got per unit sold than the leader did; negative means the follower did better. It leaves out dust copies (16 on Base, 17 on Unichain): a few wei sold, rounding to a zero price floor. On Base the follower trades in the pool the leader just moved, so the leader's own price impact shows up here; the vault's 1% fence is the cap.
+| Outcome | Base Sepolia | Unichain Sepolia |
+|---|---:|---:|
+| Leader trades seen | 168 | 168 |
+| Callbacks delivered | 166 | 166 |
+| Copies executed | 132 | 105 |
+| Vault skips | 34 | 61 |
+| Of which price-fence skips | 30 | 55 |
+| Entries withheld by a gate | 2 | 2 |
+| Requested callbacks without a vault outcome | 0 | 0 |
+| Median callback latency | 1.40 s | 2.0 s |
+| 90th-percentile callback latency | 1.80 s | 2.4 s |
+| Median price shortfall on completed copies | +50.2 bps | −74.0 bps |
 
-What the rows mean:
+Callback latency includes executed copies and vault skips. Base Sepolia provides millisecond block timestamps. Unichain reports whole seconds, so its figures are approximate. Price shortfall compares output per unit sold with the leader's fill. A negative value means the follower received more. The remaining vault skips recorded nothing to sell, and no dust orders executed.
 
-- **Every leader trade is accounted for.** For each trade, every vault either received a callback (copied, or refused with a recorded reason) or was held back by its own gate. **No callback went missing.**
-- **Held back by a gate (92).** These came from the first run, with both gates on. The leader's random round trips lose money to fees and their own price impact, so the losing-streak and quick-flip gates closed early, as designed. The rest of the run used `refollow 0 0` with both gates off, to measure latency.
-- **Refused at the price fence (81).** Each one was a copy that would have filled more than 1% worse than the leader. On Unichain this mostly means the pool's price had drifted away from Base's, and the vault refuses rather than pay the gap. "Nothing to sell" means the vault had already sold out of that token.
-- **Latency.** On Base, the median loop is 1.2 s, about 6 of Base's 200 ms blocks; p90 is 1.6 s, and 7 of 230 loops took more than 3 s. Those seven came in two bursts of three consecutive trades, each delivered within a few blocks of the next, which looks like Reactive delivery stalling briefly and catching up. Unichain timestamps are whole seconds, so its figures are accurate to about ±1 s.
-- **Price.** On Base the follower buys right after the leader in the same pool, so it pays part of the leader's own price impact: 48 bps at the median. The fence caps that. On Unichain the leader never touched the pool, so the median copy did 62 bps *better* than the leader.
+- **One swap copied on both chains.** The Base vault filled 1.0 s after the leader and the Unichain vault filled about 2.2 s after. [Origin swap](https://sepolia.basescan.org/tx/0xfe58f7ce51b4d7ee7cae48f8120c06007fb491cf5fc1d8287930f96044af5a90) · [Lasna reaction](https://lasna.reactscan.net/tx/0xf89124389be567401fb46f3bc2701fd64a102fef6d89214f17f62b1cac60d03b) · [Base copy](https://sepolia.basescan.org/tx/0x53a1dcae2de7190f7a479cb5aabd4538823649b4148cce40df4a7bb9a774b60a) · [Unichain copy](https://sepolia.uniscan.xyz/tx/0x65f4a26928375a468b8ccafa5e2f1ef757035e0e08e0f7f94ab4ed44ed906fe4)
+- **Both entry gates closed on both testnets.** Each scenario withheld the next entry for both followers and still sent the next exit to both vaults. After the quick flip, both vaults sold from existing holdings. After the losing streak, Base sold and Unichain recorded nothing to sell. [Quick flip](https://lasna.reactscan.net/tx/0x614356905a93184efe8dfac0d558511bcf2088148624ac7ecabfba9a712f7915) · [Losing streak](https://lasna.reactscan.net/tx/0xfe0b3286b1e89ffad71e8a2ea6e7fa91875e17cea77404cf48c15bed1a93ed70) · [Loop data](evidence/loops.csv)
+- **Unrecognized venues are covered by four offline regressions.** A synthetic fill leaves the scorecard and copy queue unchanged, and a synthetic winning sell leaves the loss streak intact. [Verification tests](VERIFY.md#1-the-code-does-what-it-says)
 
-### Gates closing on testnet
+### First deployment (v1)
 
-`npm run trade -- losses` re-follows with a 3-loss streak gate, then makes losing round trips. `npm run trade -- flip` re-follows with a 60 s quick-flip gate, then buys and dumps 20 s later. Each closing is an `EntriesBlocked` event from the reactive contract:
-
-- Base Sepolia follower, quick flip: [0x0d0fded213952fae550dc4f4327de871afb4642cc439e78462d9bb04df96ee67](https://lasna.reactscan.net/tx/0x0d0fded213952fae550dc4f4327de871afb4642cc439e78462d9bb04df96ee67)
-- Unichain Sepolia follower, quick flip: [0x0d0fded213952fae550dc4f4327de871afb4642cc439e78462d9bb04df96ee67](https://lasna.reactscan.net/tx/0x0d0fded213952fae550dc4f4327de871afb4642cc439e78462d9bb04df96ee67)
-- Base Sepolia follower, losing streak: [0x31cb331fa1d382f2efcb8097d71fa69206982857ed407baf7ca77e3f07d35f47](https://lasna.reactscan.net/tx/0x31cb331fa1d382f2efcb8097d71fa69206982857ed407baf7ca77e3f07d35f47)
-- Unichain Sepolia follower, losing streak: [0x31cb331fa1d382f2efcb8097d71fa69206982857ed407baf7ca77e3f07d35f47](https://lasna.reactscan.net/tx/0x31cb331fa1d382f2efcb8097d71fa69206982857ed407baf7ca77e3f07d35f47)
-- Base Sepolia follower, quick flip: [0xa4137642471e0a84442d7b62a3710b0a591a3224a4ee5a1f90447c273ddeebee](https://lasna.reactscan.net/tx/0xa4137642471e0a84442d7b62a3710b0a591a3224a4ee5a1f90447c273ddeebee)
-- Unichain Sepolia follower, quick flip: [0xa4137642471e0a84442d7b62a3710b0a591a3224a4ee5a1f90447c273ddeebee](https://lasna.reactscan.net/tx/0xa4137642471e0a84442d7b62a3710b0a591a3224a4ee5a1f90447c273ddeebee)
-- Base Sepolia follower, quick flip: [0x0c74d341853730893fd9ae568fe46645ef80be47acbce4cd1d010214cddd1e9a](https://lasna.reactscan.net/tx/0x0c74d341853730893fd9ae568fe46645ef80be47acbce4cd1d010214cddd1e9a)
-- Unichain Sepolia follower, quick flip: [0x0c74d341853730893fd9ae568fe46645ef80be47acbce4cd1d010214cddd1e9a](https://lasna.reactscan.net/tx/0x0c74d341853730893fd9ae568fe46645ef80be47acbce4cd1d010214cddd1e9a)
-
-### One full loop
-
-- Origin, the leader's swap: [0xc8923190bb99c4f9a94965e709cf6bac64e785351cb1d6457d860841358f53e9](https://sepolia.basescan.org/tx/0xc8923190bb99c4f9a94965e709cf6bac64e785351cb1d6457d860841358f53e9)
-- Reactive transaction on Lasna: [0x3d7180a140ec22d9652568fa4af14a8836e0d702a6f42ae6a15b2ab7832cc51e](https://lasna.reactscan.net/tx/0x3d7180a140ec22d9652568fa4af14a8836e0d702a6f42ae6a15b2ab7832cc51e)
-- Callback, copy on Base Sepolia: [0xb1c676c86fa6a5a62ffcbb5f70b8c710e453e239e48ccddde6ed71e037dda804](https://sepolia.basescan.org/tx/0xb1c676c86fa6a5a62ffcbb5f70b8c710e453e239e48ccddde6ed71e037dda804) — 800 ms, 4 blocks
-- Callback, copy on Unichain Sepolia: [0x5b7d95aa82ae24db336d2e61be6fc3c4d2c4d59af74e34772dbeccd3b56036db](https://sepolia.uniscan.xyz/tx/0x5b7d95aa82ae24db336d2e61be6fc3c4d2c4d59af74e34772dbeccd3b56036db) — 1.8 s
+The first testnet run tracked **322 leader trades** and delivered **460 callbacks** across both follower vaults. Callback latency from the leader's block had a median of **1.20 s on Base Sepolia** and **2.0 s on Unichain Sepolia**. Both entry gates fired during the run. The archive contains the per-chain results, every loop, gate receipts, and a full copy on both chains. [v1 results](evidence/v1/SUMMARY.md) · [Loop data](evidence/v1/loops.csv) · [v1 deployment](deployments/testnet-v1.json)
 
 ## Deployed contracts
 
-Every contract is verified on Sourcify with an exact match (`npm run verify` re-checks them). Full record: [deployments/testnet.json](deployments/testnet.json).
+All 12 Coattail contracts and test tokens have exact matches on Sourcify. Recheck them with `npm run verify`. [Deployment record](deployments/testnet.json)
 
 | Contract | Chain | Address |
 |---|---|---|
-| CoattailReactive, the copy engine | Reactive Lasna | [`0xf4879468117b23baa81b65f83a53ecf27c7d37bc`](https://lasna.reactscan.net/address/0xf4879468117b23baa81b65f83a53ecf27c7d37bc) |
-| CoattailHub | Base Sepolia | [`0x2f314f98495cdafac34d8395f55f56de0fd66869`](https://sepolia.basescan.org/address/0x2f314f98495cdafac34d8395f55f56de0fd66869) |
-| CoattailVault, a follower | Base Sepolia | [`0xA04781AE89E55beD79Af7F33c26153761953d4E3`](https://sepolia.basescan.org/address/0xA04781AE89E55beD79Af7F33c26153761953d4E3) |
-| CoattailProbe | Base Sepolia | [`0x1285004ed27e4e6e09da519055ef3b23a242de27`](https://sepolia.basescan.org/address/0x1285004ed27e4e6e09da519055ef3b23a242de27) |
-| CoattailHub | Unichain Sepolia | [`0x2f314f98495cdafac34d8395f55f56de0fd66869`](https://sepolia.uniscan.xyz/address/0x2f314f98495cdafac34d8395f55f56de0fd66869) |
-| CoattailVault, a follower | Unichain Sepolia | [`0xA04781AE89E55beD79Af7F33c26153761953d4E3`](https://sepolia.uniscan.xyz/address/0xA04781AE89E55beD79Af7F33c26153761953d4E3) |
+| CoattailReactive, the copy engine | Reactive Lasna | [`0xd7d2e5c2bff5eff3e5ced64c0852a0124464aa9e`](https://lasna.reactscan.net/address/0xd7d2e5c2bff5eff3e5ced64c0852a0124464aa9e) |
+| CoattailHub | Base Sepolia | [`0x106518c408bb1236cf3684cafdb9a5928b6a17a0`](https://sepolia.basescan.org/address/0x106518c408bb1236cf3684cafdb9a5928b6a17a0) |
+| CoattailVault, a follower | Base Sepolia | [`0xFF16065D0E23c9f4530305007C59Df82CaD12A09`](https://sepolia.basescan.org/address/0xFF16065D0E23c9f4530305007C59Df82CaD12A09) |
+| CoattailProbe | Base Sepolia | [`0x51b175faeadd076652a8c203ece98aea5e2c3e29`](https://sepolia.basescan.org/address/0x51b175faeadd076652a8c203ece98aea5e2c3e29) |
+| CoattailHub | Unichain Sepolia | [`0xc58ea31800d45d7cfa977b379aacfe80c48db99c`](https://sepolia.uniscan.xyz/address/0xc58ea31800d45d7cfa977b379aacfe80c48db99c) |
+| CoattailVault, a follower | Unichain Sepolia | [`0x0a162e3233c0E0429104474C3DAD4132BD62cc9D`](https://sepolia.uniscan.xyz/address/0x0a162e3233c0E0429104474C3DAD4132BD62cc9D) |
 | cUSDC / cWETH / cMEME test tokens | both | `0xf4879468117b23baa81b65f83a53ecf27c7d37bc` / `0xb8ab33282826bd0ef13e29bc51b5a704ec2b1dbd` / `0x01f44cdd5ac51aeb85afdc8cadb322b00562b5f3` |
 | Uniswap v3 pools, cWETH/cUSDC and cMEME/cUSDC (0.3%) | Base Sepolia | [`0xE0D3C4151Ca848D6dFDBA4f55C81BE46B4353aC1`](https://sepolia.basescan.org/address/0xE0D3C4151Ca848D6dFDBA4f55C81BE46B4353aC1), [`0x02007d0DeDa6E48442Be9826769Cc773aF966E19`](https://sepolia.basescan.org/address/0x02007d0DeDa6E48442Be9826769Cc773aF966E19) |
 | Uniswap v3 pools, cWETH/cUSDC and cMEME/cUSDC (0.3%) | Unichain Sepolia | [`0xC02f7C13f0F7FC1C9404A800626D34D28Eb7952d`](https://sepolia.uniscan.xyz/address/0xC02f7C13f0F7FC1C9404A800626D34D28Eb7952d), [`0xcbFe941372a299FddF80B2E8b272E53fAA5fB88A`](https://sepolia.uniscan.xyz/address/0xcbFe941372a299FddF80B2E8b272E53fAA5fB88A) |
 | The leader (a plain wallet) | Base Sepolia | [`0x31bEa63c1daF3E5264A538634f612a73F53E3EcC`](https://sepolia.basescan.org/address/0x31bEa63c1daF3E5264A538634f612a73F53E3EcC) |
 
-One deployer with fresh nonces on every chain, so the same address can appear on several chains for different contracts: `0xf487…` is the copy engine on Lasna and cUSDC on the two testnets.
+Both destination chains use the same three test-token addresses and separate pool, hub and vault addresses. The v2 deployment reused the test tokens and liquidity pools. [v2 deployment record](deployments/testnet.json)
 
 ## Run it yourself
 
@@ -136,8 +122,9 @@ Requires [Foundry](https://getfoundry.sh) and Node 20+.
 ```bash
 git clone --recursive https://github.com/ashank-crazy/coattail && cd coattail
 npm install
-forge test                      # 25 unit tests: detection, sizing, gates, vault rules, spoofing
+forge test --match-contract CoattailTest --fuzz-runs 1024
 npm run test:fork               # the full loop against real Uniswap v3 on a Base Sepolia fork
+npm run trade -- fake           # local pool-provenance tests, no wallet keys required
 ```
 
 To deploy your own copy, copy `.env.example` to `.env` and add four fresh keys (`cast wallet new`). All it costs is about 0.1 to 0.3 Ethereum Sepolia ETH, which the [PoW faucet](https://sepolia-faucet.pk910.de) gives out free with no account: paste the deployer address, mine in the browser tab, claim. `npm run fund` spreads it across the three chains.
@@ -146,10 +133,10 @@ To deploy your own copy, copy `.env.example` to `.env` and add four fresh keys (
 npm run fund                    # Sepolia ETH -> bridged to Base and Unichain Sepolia, the rest -> lREACT on Lasna
 npm run deploy                  # all three chains; re-runnable, writes deployments/testnet.json
 npm run noise -- both 1800 &    # background traders so prices move between leader and copies
-npm run trade -- normal 40      # the leader trades; each trade is one full loop
+npm run trade -- refollow 0 0   # reopen both followers' entry gates for the latency sample
+npm run trade -- normal 40      # send 40 leader swaps for the latency sample
 npm run trade -- losses         # re-follow with a 3-loss gate, then losing round trips: the entry gate closes
 npm run trade -- flip           # re-follow with a 60 s flip gate, then a buy and a dump 20 s later: the gate closes
-npm run trade -- refollow 0 0   # gates off (what the latency run used)
 npm run measure                 # reads every loop back from all three chains -> evidence/
 npm run status                  # balances, debts, scorecard, shadow book, copy counts
 npm run verify                  # every contract on Sourcify
@@ -171,10 +158,12 @@ npm run drift -- 6              # the Base mainnet study (no keys needed)
 
 ## Limits, honestly
 
-- **Testnet tokens.** The demo uses its own test tokens (`cUSDC`, `cWETH`, `cMEME`, open mint) in real Uniswap v3 pools on both testnets, so prices only move when someone trades. The noise trader script is that someone.
-- **One trade per transaction.** If a leader's transaction moves several listed tokens, Coattail copies the first pair it sees and only updates its book for the rest. Multi-leg bundles are skipped rather than guessed at.
-- **A copy can't beat the leader's own price impact on the same pool.** The fence caps how much worse you pay. On another chain, where the leader's trade never touched the pool, the copy can do better than the leader: on testnet the median Unichain copy did 62 bps better.
+- **Testnet tokens.** The demo uses mintable test tokens (`cUSDC`, `cWETH`, `cMEME`) in Uniswap v3 pools on both testnets. A background trader moves prices between leader swaps and callbacks.
+- **Direct Uniswap v3 swaps.** The supported route is a single pool with two leader-facing token transfers. Multi-hop and split routes, aggregator custody and Uniswap v4 are outside that scope.
+- **One candidate per transaction.** Coattail checks the first candidate pair for the leader and updates the balance book for later legs. The pool check uses the recorded counterparty on each side. Route-level validation of additional transfers falls outside the scope of this check.
+- **Execution prices depend on the destination pool.** Base followers trade in the pool the leader just moved. Unichain followers trade into separate liquidity, where the median v1 copy received about 62 bps more output per unit sold than the leader. [v1 results](evidence/v1/SUMMARY.md)
 - **Thin pools and cross-chain gaps mean refusals.** In a thin pool the leader's own trade can move the price by more than the fence, so followers' copies are refused (the cMEME version of `trade -- flip` shows this). When the destination pool's price drifts more than the fence away from the leader's, copies there are refused too. Both are recorded as `Skipped` with the reason.
-- **Dust copies.** When a vault holds only a few wei of a token, its share rounds to a zero price floor. That fills as a meaningless `Copied` (16 on Base, 17 on Unichain in the run). The measurement leaves them out of the price figures, and the vault should skip them outright.
-- **The gates are heuristics.** A losing streak and a quick flip are the shapes of a bad or hostile leader, not proof of one. Both are opt-in per follower, and exits always flow.
+- **Dust copies are skipped.** When a vault holds only a few wei of a token, its share's price floor rounds to zero. The first deployment filled those as meaningless copies, with nothing guarding the price. The vault now skips them with reason 6.
+- **Clocks differ between chains.** Base Sepolia stamps blocks in milliseconds; Unichain Sepolia and Lasna stamp whole seconds and may run a little apart from Base. So Unichain latencies are good to about ±1 s, and we don't report Lasna's step on its own.
+- **The gates are opt-in.** Each follower selects its own losing-streak or quick-flip thresholds. Both apply only to entries.
 - **Eight followers per leader** in this build, to keep each reactive transaction well under the 900k gas cap. More followers would batch callbacks across transactions.

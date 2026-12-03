@@ -1,93 +1,82 @@
 {
-  "generatedAt": "2026-12-03T12:37:43.596Z",
-  "leaderTrades": 322,
+  "generatedAt": "2026-12-03T13:32:23.679Z",
+  "leaderTrades": 168,
   "gatesClosed": [
     {
       "chainId": 84532,
       "reason": "quick flip",
-      "tx": "0x0d0fded213952fae550dc4f4327de871afb4642cc439e78462d9bb04df96ee67"
+      "tx": "0x614356905a93184efe8dfac0d558511bcf2088148624ac7ecabfba9a712f7915"
     },
     {
       "chainId": 1301,
       "reason": "quick flip",
-      "tx": "0x0d0fded213952fae550dc4f4327de871afb4642cc439e78462d9bb04df96ee67"
+      "tx": "0x614356905a93184efe8dfac0d558511bcf2088148624ac7ecabfba9a712f7915"
     },
     {
       "chainId": 84532,
       "reason": "losing streak",
-      "tx": "0x31cb331fa1d382f2efcb8097d71fa69206982857ed407baf7ca77e3f07d35f47"
+      "tx": "0xfe0b3286b1e89ffad71e8a2ea6e7fa91875e17cea77404cf48c15bed1a93ed70"
     },
     {
       "chainId": 1301,
       "reason": "losing streak",
-      "tx": "0x31cb331fa1d382f2efcb8097d71fa69206982857ed407baf7ca77e3f07d35f47"
-    },
-    {
-      "chainId": 84532,
-      "reason": "quick flip",
-      "tx": "0xa4137642471e0a84442d7b62a3710b0a591a3224a4ee5a1f90447c273ddeebee"
-    },
-    {
-      "chainId": 1301,
-      "reason": "quick flip",
-      "tx": "0xa4137642471e0a84442d7b62a3710b0a591a3224a4ee5a1f90447c273ddeebee"
-    },
-    {
-      "chainId": 84532,
-      "reason": "quick flip",
-      "tx": "0x0c74d341853730893fd9ae568fe46645ef80be47acbce4cd1d010214cddd1e9a"
-    },
-    {
-      "chainId": 1301,
-      "reason": "quick flip",
-      "tx": "0x0c74d341853730893fd9ae568fe46645ef80be47acbce4cd1d010214cddd1e9a"
+      "tx": "0xfe0b3286b1e89ffad71e8a2ea6e7fa91875e17cea77404cf48c15bed1a93ed70"
     }
   ],
+  "tradesRejected": [],
   "base": {
-    "delivered": 230,
-    "heldBackByGate": 92,
+    "delivered": 166,
+    "copied": 132,
+    "skippedByVault": 34,
+    "heldBackByGate": 2,
+    "otherNotRequested": 0,
+    "withheldReasons": {
+      "entry gate": 2
+    },
     "lost": 0,
     "vaultSkipReasons": {
-      "price fence": 38,
-      "nothing to sell": 37
+      "price fence": 30,
+      "nothing to sell": 4
     },
-    "dustCopies": 16,
-    "copied": 155,
-    "skippedByVault": 75,
+    "dustCopies": 0,
     "latencyMs": {
-      "median": 1200,
-      "p90": 1600,
+      "median": 1400,
+      "p90": 1800,
       "min": 600,
-      "max": 28200
+      "max": 6600
     },
     "blocks": {
-      "median": 6
+      "median": 7
     },
     "shortfallBps": {
-      "median": 48.5,
-      "p90": 90.8
+      "median": 50.2,
+      "p90": 84.2
     }
   },
   "unichain": {
-    "delivered": 230,
-    "heldBackByGate": 92,
+    "delivered": 166,
+    "copied": 105,
+    "skippedByVault": 61,
+    "heldBackByGate": 2,
+    "otherNotRequested": 0,
+    "withheldReasons": {
+      "entry gate": 2
+    },
     "lost": 0,
     "vaultSkipReasons": {
-      "price fence": 43,
-      "nothing to sell": 44
+      "price fence": 55,
+      "nothing to sell": 6
     },
-    "dustCopies": 17,
-    "copied": 143,
-    "skippedByVault": 87,
+    "dustCopies": 0,
     "latencyS": {
       "median": 2,
-      "p90": 2.6,
+      "p90": 2.4,
       "min": 1,
-      "max": 4.2
+      "max": 2.8
     },
     "shortfallBps": {
-      "median": -61.8,
-      "p90": 69.5
+      "median": -74,
+      "p90": 64.8
     }
   }
 }

@@ -5,16 +5,16 @@
 //   react    the LeaderTrade + CopyRequested tx on Reactive Lasna   (block timestamp, 1 s resolution)
 //   copy     the Copied / Skipped event in each follower's vault     (Base: ms; Unichain: 1 s resolution)
 //
-// Writes evidence/loops.csv, evidence/summary.json and evidence/SUMMARY.md.
+// Writes loops.csv, summary.json and SUMMARY.md to evidence/ (or EVIDENCE_DIR).
 import { writeFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { createPublicClient, http, parseEventLogs, type Abi, type Address, type Chain, type Hash, type Log, type PublicClient } from "viem";
+import { createPublicClient, decodeErrorResult, http, parseEventLogs, type Abi, type Address, type Chain, type Hash, type Hex, type Log, type PublicClient } from "viem";
 import { baseSepolia, unichainSepolia, lasna, ROOT, artifact, pub, loadDeployment, explorer, type ChainDeployment } from "./lib.js";
 
 const d = loadDeployment();
 const rcAbi = artifact("CoattailReactive").abi;
 const vaultAbi = artifact("CoattailVault").abi;
-const OUT = join(ROOT, "evidence");
+const OUT = process.env.EVIDENCE_DIR ?? join(ROOT, "evidence");
 mkdirSync(OUT, { recursive: true });
 
 const logsClient = (chain: Chain, url?: string): PublicClient =>
@@ -65,6 +65,22 @@ async function startBlock(chain: Chain, hash: unknown): Promise<bigint> {
 
 type Ev = Log & { eventName: string; args: Record<string, any> };
 
+const VAULT_SKIP: Record<number, string> = { 1: "not following", 2: "duplicate", 3: "token not allowed", 4: "nothing to sell", 5: "swap failed", 6: "too small to price-guard" };
+const REACTIVE_SKIP: Record<number, string> = { 1: "entry gate", 2: "unsupported token", 3: "unsized trade" };
+
+function vaultSkip(ev: Ev): string {
+  const reason = Number(ev.args.reason);
+  if (reason === 5 && ev.args.detail !== "0x") {
+    try {
+      const error = decodeErrorResult({ abi: [], data: ev.args.detail as Hex });
+      if (error.errorName === "Error" && error.args?.[0] === "Too little received") return "price fence";
+    } catch {
+      // Unknown reverts are still recorded as swap failures.
+    }
+  }
+  return VAULT_SKIP[reason] ?? `reason ${reason}`;
+}
+
 const r1 = (x: number) => Math.round(x * 10) / 10;
 const quantile = (xs: number[], q: number) => {
   if (!xs.length) return NaN;
@@ -93,25 +109,38 @@ async function main() {
 
   const byOrigin = (logs: Ev[]) => {
     const m = new Map<string, Ev>();
-    for (const l of logs) if (l.eventName === "Copied" || l.eventName === "Skipped") m.set((l.args.originTx as string).toLowerCase(), l);
+    for (const l of logs) {
+      if (l.eventName !== "Copied" && l.eventName !== "Skipped") continue;
+      const originTx = (l.args.originTx as string).toLowerCase();
+      if (!m.has(originTx) || l.eventName === "Copied") m.set(originTx, l);
+    }
     return m;
   };
   const baseCopies = byOrigin(baseVault);
   const uniCopies = byOrigin(uniVault);
-  const trades = rcLogs.filter((l) => l.eventName === "LeaderTrade");
-  const skippedAtRc = new Map<string, number[]>();
-  for (const l of rcLogs.filter((l) => l.eventName === "CopySkipped")) {
-    const k = String(l.args.seq);
-    skippedAtRc.set(k, [...(skippedAtRc.get(k) ?? []), Number(l.args.reason)]);
+  const isLeader = (l: Ev) => !d.leader || (l.args.leader as Address).toLowerCase() === d.leader.toLowerCase();
+  const trades = rcLogs.filter((l) => l.eventName === "LeaderTrade" && isLeader(l));
+  const followerIds = new Map<string, number>();
+  for (const l of rcLogs) {
+    if (l.eventName !== "Followed") continue;
+    const chainId = Number(l.args.chainId);
+    const vault = chainId === baseSepolia.id ? b.vault : chainId === unichainSepolia.id ? u.vault : undefined;
+    if (vault?.toLowerCase() === (l.args.vault as Address).toLowerCase()) followerIds.set(String(l.args.id), chainId);
+  }
+  const callbacks = new Map<string, Ev>();
+  const unsized = new Set<string>();
+  for (const l of rcLogs) {
+    if (l.eventName === "TradeUnsized") unsized.add(String(l.args.seq));
+    if (l.eventName !== "CopyRequested" && l.eventName !== "CopySkipped") continue;
+    const chainId = followerIds.get(String(l.args.followerId));
+    if (chainId !== undefined) callbacks.set(`${l.args.seq}:${chainId}`, l);
   }
   console.log(`${trades.length} leader trades on Lasna, ${baseCopies.size} vault events on Base, ${uniCopies.size} on Unichain`);
 
-  const rows: Record<string, string | number>[] = [];
-  for (const t of trades) {
+  const measureTrade = async (t: Ev) => {
     const originTx = (t.args.originTx as string).toLowerCase();
     const receipt = await readers[baseSepolia.id].getTransactionReceipt({ hash: originTx as Hash }).catch(() => pub(baseSepolia).getTransactionReceipt({ hash: originTx as Hash }));
-    const originMs = await blockMs(baseSepolia, receipt.blockNumber);
-    const reactMs = await blockMs(lasna, t.blockNumber!);
+    const [originMs, reactMs] = await Promise.all([blockMs(baseSepolia, receipt.blockNumber), blockMs(lasna, t.blockNumber!)]);
     const sold = t.args.sold as Address;
     const leaderRate = Number(t.args.boughtAmt) / Number(t.args.soldAmt);
     const row: Record<string, string | number> = {
@@ -124,19 +153,29 @@ async function main() {
       reactiveTx: t.transactionHash!,
       lasnaBlock: Number(t.blockNumber),
       reactLagS: (reactMs - Math.floor(originMs / 1000) * 1000) / 1000,
-      rcSkips: (skippedAtRc.get(String(t.args.seq)) ?? []).join("|"),
       fractionE18: String(t.args.fractionE18 ?? ""),
       leaderSold: String(t.args.soldAmt),
       leaderBought: String(t.args.boughtAmt),
     };
     for (const [label, chain, copies] of [["base", baseSepolia, baseCopies], ["uni", unichainSepolia, uniCopies]] as const) {
       const ev = copies.get(originTx);
+      const callback = callbacks.get(`${t.args.seq}:${chain.id}`);
+      const reason = callback?.eventName === "CopySkipped" ? Number(callback.args.reason) : undefined;
+      if (reason !== undefined) row[`${label}RcSkip`] = reason;
       if (!ev) {
-        row[`${label}Status`] = row.rcSkips ? "not sent" : "missing";
+        if (callback?.eventName === "CopyRequested") {
+          row[`${label}Status`] = "missing";
+        } else {
+          row[`${label}Status`] = "not sent";
+          row[`${label}Reason`] = reason === undefined
+            ? (unsized.has(String(t.args.seq)) ? "unsized trade" : "no request")
+            : (REACTIVE_SKIP[reason] ?? `reactive reason ${reason}`);
+        }
         continue;
       }
       const ms = await blockMs(chain, ev.blockNumber!);
       row[`${label}Status`] = ev.eventName === "Copied" ? "copied" : `skipped:${ev.args.reason}`;
+      if (ev.eventName === "Skipped") row[`${label}Reason`] = vaultSkip(ev);
       row[`${label}Tx`] = ev.transactionHash!;
       row[`${label}Block`] = Number(ev.blockNumber);
       if (chain.id === baseSepolia.id) {
@@ -155,35 +194,57 @@ async function main() {
         row[`${label}ShortfallBps`] = Math.round((1 - rate / leaderRate) * 10_000 * 10) / 10; // + = worse than leader
       }
     }
-    rows.push(row);
+    return row;
+  };
+  const rows: Record<string, string | number>[] = [];
+  for (let start = 0; start < trades.length; start += 8) {
+    rows.push(...await Promise.all(trades.slice(start, start + 8).map(measureTrade)));
   }
 
-  const cols = ["seq", "side", "asset", "originTx", "originBlock", "originMs", "reactiveTx", "lasnaBlock", "reactLagS", "rcSkips", "baseStatus", "baseTx", "baseBlock", "baseLatencyMs", "baseBlocks", "baseShortfallBps", "uniStatus", "uniTx", "uniBlock", "uniLatencyS", "uniShortfallBps", "fractionE18", "leaderSold", "leaderBought", "baseAmountIn", "baseAmountOut", "uniAmountIn", "uniAmountOut"];
+  const cols = ["seq", "side", "asset", "originTx", "originBlock", "originMs", "reactiveTx", "lasnaBlock", "reactLagS", "baseRcSkip", "baseStatus", "baseReason", "baseTx", "baseBlock", "baseLatencyMs", "baseBlocks", "baseShortfallBps", "uniRcSkip", "uniStatus", "uniReason", "uniTx", "uniBlock", "uniLatencyS", "uniShortfallBps", "fractionE18", "leaderSold", "leaderBought", "baseAmountIn", "baseAmountOut", "uniAmountIn", "uniAmountOut"];
   writeFileSync(join(OUT, "loops.csv"), [cols.join(","), ...rows.map((r) => cols.map((c) => r[c] ?? "").join(","))].join("\n") + "\n");
 
-  const VAULT_SKIP: Record<string, string> = { "1": "not following", "2": "duplicate", "3": "token not allowed", "4": "nothing to sell", "5": "price fence" };
-  const outcome = (k: "baseStatus" | "uniStatus") => {
-    const st = rows.map((r) => String(r[k]));
-    const reasons: Record<string, number> = {};
-    for (const x of st.filter((x) => x.startsWith("skipped:"))) {
-      const label = VAULT_SKIP[x.split(":")[1]] ?? `reason ${x.split(":")[1]}`;
-      reasons[label] = (reasons[label] ?? 0) + 1;
-    }
+  const outcome = (label: "base" | "uni") => {
+    const status = `${label}Status`;
+    const skipped = rows.filter((r) => String(r[status]).startsWith("skipped:"));
+    const countReasons = (selected: typeof rows) => {
+      const reasons: Record<string, number> = {};
+      for (const r of selected) {
+        const reason = String(r[`${label}Reason`]);
+        reasons[reason] = (reasons[reason] ?? 0) + 1;
+      }
+      return reasons;
+    };
+    const copied = rows.filter((r) => r[status] === "copied").length;
+    const withheld = rows.filter((r) => r[status] === "not sent");
+    const withheldReasons = countReasons(withheld);
     return {
-      delivered: st.filter((x) => x === "copied" || x.startsWith("skipped")).length,
-      heldBackByGate: st.filter((x) => x === "not sent").length,
-      lost: st.filter((x) => x === "missing").length,
-      vaultSkipReasons: reasons,
-      dustCopies: rows.filter((r) => r[k.replace("Status", "Dust")] === 1).length,
+      delivered: copied + skipped.length,
+      copied,
+      skippedByVault: skipped.length,
+      heldBackByGate: withheldReasons["entry gate"] ?? 0,
+      otherNotRequested: withheld.length - (withheldReasons["entry gate"] ?? 0),
+      withheldReasons,
+      lost: rows.filter((r) => r[status] === "missing").length,
+      vaultSkipReasons: countReasons(skipped),
+      dustCopies: rows.filter((r) => r[`${label}Dust`] === 1).length,
     };
   };
 
   // Gates that closed, and on which follower
-  const followerChain = new Map<string, number>();
-  for (const l of rcLogs.filter((l) => l.eventName === "Followed")) followerChain.set(String(l.args.id), Number(l.args.chainId));
   const gates = rcLogs
-    .filter((l) => l.eventName === "EntriesBlocked")
-    .map((l) => ({ chainId: followerChain.get(String(l.args.followerId)), reason: Number(l.args.reason) === 1 ? "losing streak" : "quick flip", tx: l.transactionHash! }));
+    .filter((l) => l.eventName === "EntriesBlocked" && isLeader(l) && followerIds.has(String(l.args.followerId)))
+    .map((l) => ({ chainId: followerIds.get(String(l.args.followerId)), reason: Number(l.args.reason) === 1 ? "losing streak" : "quick flip", tx: l.transactionHash! }));
+
+  // Trades Coattail refused to treat as trades: the tokens did not go through the Uniswap v3 pool for the pair
+  const rejected = rcLogs
+    .filter((l) => l.eventName === "TradeRejected" && isLeader(l))
+    .map((l) => {
+      const originTx = (l.args.originTx as string).toLowerCase();
+      const delivered = baseCopies.has(originTx) || uniCopies.has(originTx);
+      const copied = baseCopies.get(originTx)?.eventName === "Copied" || uniCopies.get(originTx)?.eventName === "Copied";
+      return { originTx, lasnaTx: l.transactionHash!, sentTo: l.args.sentTo as string, receivedFrom: l.args.receivedFrom as string, delivered, copied };
+    });
 
   const nums = (k: string) => rows.map((r) => r[k]).filter((x): x is number => typeof x === "number");
   const baseLat = nums("baseLatencyMs");
@@ -192,18 +253,15 @@ async function main() {
     generatedAt: new Date().toISOString(),
     leaderTrades: rows.length,
     gatesClosed: gates,
+    tradesRejected: rejected,
     base: {
-      ...outcome("baseStatus"),
-      copied: rows.filter((r) => r.baseStatus === "copied").length,
-      skippedByVault: rows.filter((r) => String(r.baseStatus).startsWith("skipped")).length,
+      ...outcome("base"),
       latencyMs: { median: quantile(baseLat, 0.5), p90: quantile(baseLat, 0.9), min: Math.min(...baseLat), max: Math.max(...baseLat) },
       blocks: { median: quantile(nums("baseBlocks"), 0.5) },
       shortfallBps: { median: r1(quantile(nums("baseShortfallBps"), 0.5)), p90: r1(quantile(nums("baseShortfallBps"), 0.9)) },
     },
     unichain: {
-      ...outcome("uniStatus"),
-      copied: rows.filter((r) => r.uniStatus === "copied").length,
-      skippedByVault: rows.filter((r) => String(r.uniStatus).startsWith("skipped")).length,
+      ...outcome("uni"),
       latencyS: { median: quantile(uniLat, 0.5), p90: quantile(uniLat, 0.9), min: Math.min(...uniLat), max: Math.max(...uniLat) },
       shortfallBps: { median: r1(quantile(nums("uniShortfallBps"), 0.5)), p90: r1(quantile(nums("uniShortfallBps"), 0.9)) },
     },
@@ -211,6 +269,7 @@ async function main() {
   writeFileSync(join(OUT, "summary.json"), JSON.stringify(summary, null, 2) + "\n");
 
   const reasons = (r: Record<string, number>) => (Object.keys(r).length ? ` (${Object.entries(r).map(([k, v]) => `${v} ${k}`).join(", ")})` : "");
+  const display = (n: number, decimals: number, suffix = "") => Number.isFinite(n) ? `${n.toFixed(decimals)}${suffix}` : "n/a";
   const example = rows.find((r) => r.baseStatus === "copied" && r.uniStatus === "copied");
   const md = [
     `# Measured loops`,
@@ -223,20 +282,29 @@ async function main() {
     `| Callbacks delivered to the vault | ${summary.base.delivered} | ${summary.unichain.delivered} |`,
     `| &nbsp;&nbsp;copied | ${summary.base.copied} | ${summary.unichain.copied} |`,
     `| &nbsp;&nbsp;refused by the vault | ${summary.base.skippedByVault}${reasons(summary.base.vaultSkipReasons)} | ${summary.unichain.skippedByVault}${reasons(summary.unichain.vaultSkipReasons)} |`,
-    `| Held back by the follower's own gate (no callback) | ${summary.base.heldBackByGate} | ${summary.unichain.heldBackByGate} |`,
-    `| Lost (no callback and no reason) | ${summary.base.lost} | ${summary.unichain.lost} |`,
-    `| Loop latency, median | ${(summary.base.latencyMs.median / 1000).toFixed(2)} s (${summary.base.blocks.median} blocks) | ${summary.unichain.latencyS.median.toFixed(1)} s (±1 s) |`,
-    `| Loop latency, p90 | ${(summary.base.latencyMs.p90 / 1000).toFixed(2)} s | ${summary.unichain.latencyS.p90.toFixed(1)} s |`,
-    `| Loop latency, min / max | ${(summary.base.latencyMs.min / 1000).toFixed(2)} / ${(summary.base.latencyMs.max / 1000).toFixed(2)} s | ${summary.unichain.latencyS.min.toFixed(1)} / ${summary.unichain.latencyS.max.toFixed(1)} s |`,
-    `| Price vs the leader's fill, median / p90 | ${summary.base.shortfallBps.median} / ${summary.base.shortfallBps.p90} bps | ${summary.unichain.shortfallBps.median} / ${summary.unichain.shortfallBps.p90} bps |`,
+    `| Held back by the follower's entry gate | ${summary.base.heldBackByGate} | ${summary.unichain.heldBackByGate} |`,
+    `| No callback requested for other reasons | ${summary.base.otherNotRequested} | ${summary.unichain.otherNotRequested} |`,
+    `| Requested callbacks with no vault outcome | ${summary.base.lost} | ${summary.unichain.lost} |`,
+    `| Loop latency, median | ${display(summary.base.latencyMs.median / 1000, 2, ` s (${summary.base.blocks.median} blocks)`)} | ${display(summary.unichain.latencyS.median, 1, " s (±1 s)")} |`,
+    `| Loop latency, p90 | ${display(summary.base.latencyMs.p90 / 1000, 2, " s")} | ${display(summary.unichain.latencyS.p90, 1, " s")} |`,
+    `| Loop latency, min / max | ${display(summary.base.latencyMs.min / 1000, 2, " s")} / ${display(summary.base.latencyMs.max / 1000, 2, " s")} | ${display(summary.unichain.latencyS.min, 1, " s")} / ${display(summary.unichain.latencyS.max, 1, " s")} |`,
+    `| Price vs the leader's fill, median / p90 | ${display(summary.base.shortfallBps.median, 1, " bps")} / ${display(summary.base.shortfallBps.p90, 1, " bps")} | ${display(summary.unichain.shortfallBps.median, 1, " bps")} / ${display(summary.unichain.shortfallBps.p90, 1, " bps")} |`,
     ``,
-    `Latency runs from the leader's block to the follower's block. Base Sepolia blocks carry millisecond timestamps; Unichain and Lasna blocks carry whole seconds. Shortfall is how much less the follower got per unit sold than the leader did; negative means the follower did better. It leaves out dust copies (${summary.base.dustCopies} on Base, ${summary.unichain.dustCopies} on Unichain): a few wei sold, rounding to a zero price floor. On Base the follower trades in the pool the leader just moved, so the leader's own price impact shows up here; the vault's 1% fence is the cap.`,
+    `Latency runs from the leader's block to the follower's block for every delivered callback, including vault refusals. Base Sepolia blocks carry millisecond timestamps. Unichain and Lasna blocks carry whole seconds. For completed copies, shortfall measures how much less the follower received per unit sold than the leader did. A negative value means the follower received more. The shortfall calculation excludes copies that rounded to a zero minimum output (${summary.base.dustCopies} on Base, ${summary.unichain.dustCopies} on Unichain). On Base the follower trades in the same pool the leader just moved. The vault enforces a 1% price fence against the leader's fill.`,
     ...(gates.length
       ? [
           ``,
           `## Gates that closed`,
           ``,
           ...gates.map((g) => `- ${g.chainId === baseSepolia.id ? "Base Sepolia" : "Unichain Sepolia"} follower, ${g.reason}: [${g.tx}](${explorer(lasna, g.tx)})`),
+        ]
+      : []),
+    ...(rejected.length
+      ? [
+          ``,
+          `## Non-pool fills rejected`,
+          ``,
+          ...rejected.map((r) => `- Origin [${r.originTx}](${explorer(baseSepolia, r.originTx)}) and Lasna rejection [${r.lasnaTx}](${explorer(lasna, r.lasnaTx)}). Sent to ${r.sentTo}, received from ${r.receivedFrom}. Vault outcome ${r.copied ? "copied" : r.delivered ? "skipped" : "none"}.`),
         ]
       : []),
     ...(example

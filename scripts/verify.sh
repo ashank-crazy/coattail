@@ -27,7 +27,9 @@ status() { # prints exact_match / match once Sourcify has the contract, nothing 
   curl -s "https://sourcify.dev/server/v2/contract/$1/$2" | jq -r '.match // empty' 2>/dev/null
 }
 
-v 5318007 "$RC" src/CoattailReactive.sol:CoattailReactive "$(cast abi-encode 'c(uint256)' 84532)"
+# origin chain, Base Sepolia's Uniswap v3 factory, and the v3 pool init code hash (see scripts/lib.ts)
+v 5318007 "$RC" src/CoattailReactive.sol:CoattailReactive \
+  "$(cast abi-encode 'c(uint256,address,bytes32)' 84532 0x4752ba5DBc23f44D87826276BF6Fd6b1C372aD24 0xe34f199b19b2b4f47f68442619d555527d244f78a3297ea89325f843f87b8b54)"
 
 for chain in 84532 1301; do
   key=$([ $chain = 84532 ] && echo base || echo unichain)

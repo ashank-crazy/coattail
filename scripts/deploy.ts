@@ -9,6 +9,7 @@ import {
   unichainSepolia,
   lasna,
   EXTERNAL,
+  POOL_INIT_CODE_HASH,
   FEE,
   FULL_RANGE,
   account,
@@ -192,7 +193,7 @@ async function main() {
     const fund = process.env.REACTIVE_FUND ? parseEther(process.env.REACTIVE_FUND) : have - LASNA_GAS_RESERVE;
     if (fund <= 0n || fund + parseEther("0.5") > have) throw new Error(`Deployer has ${formatEther(have)} lREACT on Lasna: not enough. Run \`npm run fund\` first.`);
     console.log(`  funding it with ${formatEther(fund)} lREACT (about ${Math.floor(Number(formatEther(fund)) / 0.07)} leader trades)`);
-    const { address, hash } = await deploy(lasna, "deployer", "CoattailReactive", [baseSepolia.id], fund);
+    const { address, hash } = await deploy(lasna, "deployer", "CoattailReactive", [baseSepolia.id, EXTERNAL[84532].factory, POOL_INIT_CODE_HASH], fund);
     d.reactive = address;
     d.txs.deployReactive = hash;
     saveDeployment(d);

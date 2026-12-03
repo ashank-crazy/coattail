@@ -46,6 +46,8 @@ contract ForkTest is Test {
     address constant SYSTEM = 0x8888888888888888888888888888888888888888;
     address constant PROXY = 0x476F44b11F5C942c58f4c8E3d0300E5710743585; // Base Sepolia callback proxy
     ISwapRouter02 constant ROUTER = ISwapRouter02(0x94cC0AaC535CCDB3C01d6787D6413C739ae12bc4);
+    address constant V3_FACTORY = 0x4752ba5DBc23f44D87826276BF6Fd6b1C372aD24;
+    bytes32 constant POOL_INIT_CODE_HASH = 0xe34f199b19b2b4f47f68442619d555527d244f78a3297ea89325f843f87b8b54;
     INonfungiblePositionManager constant NPM = INonfungiblePositionManager(0x27F971cb582BF9E50F397e4d29a5C7A34f11faA2);
 
     MockSystem sys;
@@ -65,7 +67,7 @@ contract ForkTest is Test {
         weth = new TestToken("Coattail WETH", "cWETH", 18);
         _pool(usdc, 2_000e6 * 1_000, weth, 1_000e18); // 1 WETH = 2,000 USDC, deep enough for small trades
 
-        rc = new CoattailReactive(84532);
+        rc = new CoattailReactive(84532, V3_FACTORY, POOL_INIT_CODE_HASH);
         rc.listToken(address(usdc), true);
         rc.listToken(address(weth), false);
         rc.mapToken(84532, address(usdc), address(usdc), 3000);

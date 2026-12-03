@@ -28,6 +28,7 @@ contract CoattailVault is AbstractCallback {
     uint8 public constant SKIP_TOKEN_NOT_ALLOWED = 3;
     uint8 public constant SKIP_NOTHING_TO_SELL = 4;
     uint8 public constant SKIP_SWAP_FAILED = 5; // price fence, liquidity, or pool missing
+    uint8 public constant SKIP_DUST = 6; // the copy is so small its price floor rounds to zero: it would be unguarded
 
     address public immutable owner;
     ISwapRouter02 public immutable router;
@@ -102,6 +103,7 @@ contract CoattailVault is AbstractCallback {
 
         // The leader got `leaderOut` for `leaderIn`. Accept at most `fenceBps` worse than that.
         uint256 minOut = (amountIn * o.leaderOut * (10_000 - fenceBps)) / (o.leaderIn * 10_000);
+        if (minOut == 0) return _skip(o, SKIP_DUST, "");
 
         _approve(o.tokenIn, address(router), amountIn);
         try router.exactInputSingle(

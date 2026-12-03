@@ -16,6 +16,7 @@ import {ISwapRouter02} from "../src/interfaces/ISwapRouter02.sol";
 import {TestToken} from "../src/mocks/TestToken.sol";
 import {MockSystem} from "./mocks/MockSystem.sol";
 import {MockRouter} from "./mocks/MockRouter.sol";
+import {FakeVenue} from "../src/mocks/FakeVenue.sol";
 
 /// @notice Drives the whole loop in one EVM: origin logs -> react() -> callback payloads -> vault swaps.
 ///         Logs are captured with vm.recordLogs and handed to react() the way Reactive Network would, tagged with
@@ -70,7 +71,8 @@ contract CoattailTest is Test {
         routerBase = new MockRouter();
         routerUni = new MockRouter();
 
-        rc = new CoattailReactive(BASE);
+        // the Base router doubles as the v3 factory: its pools sit at the CREATE2 addresses Uniswap's formula gives
+        rc = new CoattailReactive(BASE, address(routerBase), routerBase.POOL_INIT_CODE_HASH());
         rc.listToken(address(usdc), true);
         rc.listToken(address(weth), false);
         rc.listToken(address(meme), false);
@@ -186,6 +188,17 @@ contract CoattailTest is Test {
         routerBase.exactInputSingle(
             ISwapRouter02.ExactInputSingleParams(tokenIn, tokenOut, 3000, leader, amountIn, 0, 0)
         );
+        _deliver(vm.getRecordedLogs(), BASE);
+    }
+
+    /// @dev The leader "trades" through their own contract at a price they pick.
+    function _fakeSwap(address tokenIn, uint256 amountIn, address tokenOut, uint256 amountOut) internal {
+        FakeVenue venue = new FakeVenue();
+        vm.startPrank(leader);
+        TestToken(tokenIn).approve(address(venue), amountIn);
+        vm.recordLogs();
+        venue.swap(tokenIn, amountIn, tokenOut, amountOut);
+        vm.stopPrank();
         _deliver(vm.getRecordedLogs(), BASE);
     }
 
@@ -317,7 +330,7 @@ contract CoattailTest is Test {
     function test_DetectsTradeWhenInflowArrivesFirst() public {
         // Uniswap v3 pays out before it pulls payment, so the inflow log comes first
         _setupFollowed();
-        address pool = address(0x9001);
+        address pool = routerBase.poolFor(address(weth), address(usdc), 3000);
         Vm.Log[] memory logs = new Vm.Log[](2);
         logs[0] = _transferLog(address(weth), pool, leader, 1e18);
         logs[1] = _transferLog(address(usdc), leader, pool, 2_000e6);
@@ -428,6 +441,155 @@ contract CoattailTest is Test {
         routerUni.setRate((WETH_PER_USDC * 1003) / 1000);
         _runCopies(0);
         assertGt(uWeth.balanceOf(address(vaultB)), 0.25e18);
+    }
+
+    // ================================================================== venue check: only real pools count
+
+    function test_FakeVenueTradeIsRejected() public {
+        // The attack: "sell" 1,000 USDC for 1 wei of WETH through your own contract. Copied, it would tell followers
+        // that any price is fine (their floor would round to zero) and let the leader sandwich them.
+        _setupFollowed();
+        FakeVenue venue = new FakeVenue();
+        vm.startPrank(leader);
+        usdc.approve(address(venue), 1_000e6);
+        vm.recordLogs();
+        venue.swap(address(usdc), 1_000e6, address(weth), 1);
+        vm.stopPrank();
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+        vm.recordLogs();
+        _deliver(logs, BASE);
+        Vm.Log[] memory out = vm.getRecordedLogs();
+        bool rejected;
+        for (uint256 i; i < out.length; ++i) {
+            if (out[i].emitter == address(rc) && out[i].topics[0] == CoattailReactive.TradeRejected.selector) {
+                assertEq(address(uint160(uint256(out[i].topics[1]))), leader);
+                (address sentTo, address receivedFrom) = abi.decode(out[i].data, (address, address));
+                assertEq(sentTo, address(venue));
+                assertEq(receivedFrom, address(venue));
+                rejected = true;
+            }
+        }
+        assertTrue(rejected, "no TradeRejected");
+
+        assertEq(rc.seq(), 0);
+        assertEq(sys.cbCount(), 0);
+        (uint64 trades,,,,) = rc.scorecard(leader);
+        assertEq(trades, 0);
+        // the book still follows the money
+        assertEq(rc.shadow(leader, address(usdc)), 3_000e6);
+        assertEq(rc.shadow(leader, address(weth)), 1);
+    }
+
+    function test_FakeWinCannotResetLossStreak() public {
+        _follow(vaultA, alice, BASE, 2, 0);
+        _runProbeCallbacks();
+        _leaderSwap(address(usdc), address(weth), 1_000e6, WETH_PER_USDC);
+        _leaderSwap(address(weth), address(usdc), rc.shadow(leader, address(weth)), (USDC_PER_WETH * 90) / 100);
+        (,,, uint8 streak,) = rc.scorecard(leader);
+        assertEq(streak, 1);
+
+        // buy again, then "sell" at a fat profit through a fake venue to wipe the streak
+        _leaderSwap(address(usdc), address(weth), 1_000e6, WETH_PER_USDC);
+        _fakeSwap(address(weth), rc.shadow(leader, address(weth)), address(usdc), 5_000e6);
+        (,,, streak,) = rc.scorecard(leader);
+        assertEq(streak, 1, "a fake win must not count");
+    }
+
+    function test_LegsThroughDifferentAddressesAreRejected() public {
+        // Paid the real pool but was paid by someone else: not one swap.
+        _setupFollowed();
+        address pool = routerBase.poolFor(address(weth), address(usdc), 3000);
+        Vm.Log[] memory logs = new Vm.Log[](2);
+        logs[0] = _transferLog(address(weth), address(0xBAD), leader, 1e18);
+        logs[1] = _transferLog(address(usdc), leader, pool, 2_000e6);
+        _deliver(logs, BASE);
+        assertEq(rc.seq(), 0);
+        assertEq(sys.cbCount(), 0);
+    }
+
+    function test_WrongPairsPoolIsRejected() public {
+        // A real pool, but for a different pair: the MEME/USDC pool cannot have filled a WETH/USDC trade.
+        _setupFollowed();
+        address memePool = routerBase.poolFor(address(meme), address(usdc), 3000);
+        Vm.Log[] memory logs = new Vm.Log[](2);
+        logs[0] = _transferLog(address(weth), memePool, leader, 1e18);
+        logs[1] = _transferLog(address(usdc), leader, memePool, 2_000e6);
+        _deliver(logs, BASE);
+        assertEq(rc.seq(), 0);
+    }
+
+    function test_AnyStandardFeeTierCounts() public {
+        _setupFollowed();
+        routerBase.setRate(WETH_PER_USDC);
+        vm.recordLogs();
+        vm.prank(leader);
+        routerBase.exactInputSingle(
+            ISwapRouter02.ExactInputSingleParams(address(usdc), address(weth), 500, leader, 1_000e6, 0, 0)
+        );
+        _deliver(vm.getRecordedLogs(), BASE);
+        assertEq(rc.seq(), 1);
+        assertEq(sys.cbCount(), 2);
+    }
+
+    // ================================================================== vault guards, fuzzed
+
+    function test_VaultSkipsDustCopiesItCannotPriceGuard() public {
+        _setupFollowed();
+        _leaderSwap(address(usdc), address(weth), 1_000e6, WETH_PER_USDC);
+        assertEq(_runCopies(0), 2);
+        sys.reset();
+
+        // Keep two wei of WETH, so copying the leader's 50% sale would sell one wei for zero raw USDC units.
+        vm.prank(alice);
+        vaultA.withdraw(address(weth), 0.25e18 - 2, alice);
+        _leaderSwap(address(weth), address(usdc), 0.25e18, USDC_PER_WETH);
+        routerUni.setRate(USDC_PER_WETH);
+
+        uint8 dustReason = vaultA.SKIP_DUST();
+        vm.expectEmit(true, false, false, true, address(vaultA));
+        emit CoattailVault.Skipped(2, bytes32(0), dustReason, "");
+        assertEq(_runCopies(0), 2);
+        assertEq(vaultA.copies(), 1);
+        assertEq(vaultA.skips(), 1);
+        assertEq(weth.balanceOf(address(vaultA)), 2);
+        assertEq(weth.allowance(address(vaultA), address(routerBase)), 0);
+    }
+
+    /// The vault never fills worse than the fence allows, and never reverts the callback, whatever the price.
+    function testFuzz_FenceHoldsAtAnyPrice(uint256 copyRateBps, uint256 leaderSell) public {
+        copyRateBps = bound(copyRateBps, 1, 20_000); // copy fills at 0.01% .. 200% of the leader's rate
+        leaderSell = bound(leaderSell, 1e6, 4_000e6);
+        _setupFollowed();
+        _leaderSwap(address(usdc), address(weth), leaderSell, WETH_PER_USDC);
+        routerBase.setRate((WETH_PER_USDC * copyRateBps) / 10_000);
+        uint256 usdcBefore = usdc.balanceOf(address(vaultA));
+        _runCopies(0); // asserts every callback succeeded
+
+        uint256 spent = usdcBefore - usdc.balanceOf(address(vaultA));
+        uint256 got = weth.balanceOf(address(vaultA));
+        if (vaultA.copies() == 1) {
+            // got/spent >= leader's rate * 99%
+            assertGe(got * 1e18 * 10_000, spent * WETH_PER_USDC * 9_900 - spent * WETH_PER_USDC / 1e12);
+        } else {
+            assertEq(spent, 0);
+            assertEq(usdc.allowance(address(vaultA), address(routerBase)), 0);
+        }
+        if (copyRateBps >= 9_900) assertEq(vaultA.copies(), 1);
+        if (copyRateBps < 9_899) assertEq(vaultA.copies(), 0);
+    }
+
+    /// A copy never spends more than the owner's cap of the vault's balance, however much the leader sold.
+    function testFuzz_FractionCapHolds(uint16 capBps, uint256 leaderSell) public {
+        capBps = uint16(bound(capBps, 1, 10_000));
+        leaderSell = bound(leaderSell, 1e6, 4_000e6);
+        _setupFollowed();
+        vm.prank(alice);
+        vaultA.setRisk(100, capBps);
+        _leaderSwap(address(usdc), address(weth), leaderSell, WETH_PER_USDC);
+        _runCopies(0);
+        uint256 spent = 2_000e6 - usdc.balanceOf(address(vaultA));
+        assertLe(spent, (2_000e6 * uint256(capBps)) / 10_000);
+        assertLe(spent, (2_000e6 * leaderSell) / 4_000e6);
     }
 
     // ================================================================== leader gates

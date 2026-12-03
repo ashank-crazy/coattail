@@ -3,12 +3,21 @@
 //   npm run trade -- normal 40     40 trades: buys and partial sells of cWETH, sized as random shares of the holding
 //   npm run trade -- losses        re-follow with a 3-loss streak gate, then losing round trips: the gate closes, exits still copy
 //   npm run trade -- flip [meme]   re-follow with a 60 s quick-flip gate, then a buy and a dump 20 s later: the gate closes
+//   npm run trade -- fake          run the offline venue-provenance regression tests
 //   npm run trade -- refollow 3 60 followers re-follow, which reopens their gates (0 0 turns both gates off)
+import { execFileSync } from "node:child_process";
 import { appendFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { parseEther, parseUnits, type Address, type Hash } from "viem";
 import { baseSepolia, unichainSepolia, lasna, EXTERNAL, FEE, ROOT, account, artifact, pub, send, sleep, loadDeployment, type ChainDeployment } from "./lib.js";
 import { erc20Abi, routerAbi } from "./abis.js";
+
+const [mode = "normal", count = "20", window = "60"] = process.argv.slice(2);
+if (mode === "fake") {
+  const venueTests = "test_(FakeVenueTradeIsRejected|FakeWinCannotResetLossStreak|LegsThroughDifferentAddressesAreRejected|WrongPairsPoolIsRejected)";
+  execFileSync("forge", ["test", "--offline", "--match-test", venueTests], { cwd: ROOT, stdio: "inherit" });
+  process.exit(0);
+}
 
 const d = loadDeployment();
 const b = d.base as ChainDeployment;
@@ -89,7 +98,7 @@ async function flip(asset: "weth" | "meme") {
   };
   await round(`buys ${sym}`, `dumps it 20 s later`, 20_000);
   await sleep(GAP_MS);
-  await round(`buys ${sym} again: followers should not copy`, `exits: followers have nothing to sell`, GAP_MS);
+  await round(`buys ${sym} again: entry gate should withhold`, `exits: entry gate should allow`, GAP_MS);
 }
 
 /** Re-follow with fresh gates: stop entering after `streak` losing exits in a row, or a sell within `window` s of the buy. 0 turns a gate off. */
@@ -113,7 +122,6 @@ async function waitForShadowBook() {
   throw new Error("Coattail never read the leader's balances: check the probe's ETH and the reactive contract's lREACT");
 }
 
-const [mode = "normal", count = "20", window = "60"] = process.argv.slice(2);
 console.log(`leader ${leader}: ${mode}`);
 if (mode !== "refollow") await waitForShadowBook();
 if (mode === "normal") await normal(Number(count));
