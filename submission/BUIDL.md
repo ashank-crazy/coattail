@@ -47,13 +47,8 @@ The final v3 testnet demo mirrored all 24 leader swaps into both vaults with the
 
 In the v2 run, **168 leader trades** produced **332 delivered callbacks**, with a recorded vault outcome for every request. Callbacks include successful copies and skips. Latency is measured from the leader's block to the follower's block. [Results and per-trade receipts](https://github.com/ashank-crazy/coattail/blob/main/evidence/SUMMARY.md)
 
-| Outcome | Base Sepolia | Unichain Sepolia |
-|---|---:|---:|
-| Copies executed | 132 | 105 |
-| Price-fence skips | 30 | 55 |
-| Median callback latency | 1.40 s | 2.0 s (±1 s) |
-| 90th-percentile callback latency | 1.80 s | 2.4 s |
-| Median price shortfall on completed copies | +50.2 bps | −74.0 bps |
+- **Base Sepolia:** 132 copies executed, 30 price-fence skips, median latency 1.40 s, p90 1.80 s, median price shortfall +50.2 bps
+- **Unichain Sepolia:** 105 copies executed, 55 price-fence skips, median latency 2.0 s (±1 s), p90 2.4 s, median price shortfall −74.0 bps
 
 The price fence rejected 85 orders. Both entry gates closed for both followers and withheld two entries per follower. No dust copies executed. [Quick flip](https://lasna.reactscan.net/tx/0x614356905a93184efe8dfac0d558511bcf2088148624ac7ecabfba9a712f7915) · [Losing streak](https://lasna.reactscan.net/tx/0xfe0b3286b1e89ffad71e8a2ea6e7fa91875e17cea77404cf48c15bed1a93ed70) · [v1 baseline](https://github.com/ashank-crazy/coattail/blob/main/evidence/v1/SUMMARY.md)
 
