@@ -6,7 +6,7 @@
 
 **Vision (one line)** Reactive Omni mirrors supported Base trades into your own vault on Base or Unichain. You keep custody and set your own price and position limits.
 
-**Links** [Repository](https://github.com/ashank-crazy/coattail) · Video <!-- VIDEO --> · [Verification guide](https://github.com/ashank-crazy/coattail/blob/main/VERIFY.md)
+**Links** [Live Copy Explorer](https://ashank-crazy.github.io/coattail/) · [Repository](https://github.com/ashank-crazy/coattail) · Video <!-- VIDEO --> · [Verification guide](https://github.com/ashank-crazy/coattail/blob/main/VERIFY.md)
 
 ---
 
