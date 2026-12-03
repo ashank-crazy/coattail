@@ -170,7 +170,7 @@ export async function send(
   label?: string,
 ): Promise<Hash> {
   const w = wallet(chain, role);
-  const hash = await w.writeContract({ ...args, chain, account: w.account! } as never);
+  const hash = await retryStale(() => w.writeContract({ ...args, chain, account: w.account! } as never), `${label ?? args.functionName} on ${chain.name}`);
   const receipt = await pub(chain).waitForTransactionReceipt({ hash, timeout: 120_000 });
   if (receipt.status !== "success") throw new Error(`${label ?? args.functionName} reverted on ${chain.name}: ${hash}`);
   if (label) console.log(`  ${chain.name.padEnd(16)} ${label.padEnd(34)} ${hash}`);
@@ -187,11 +187,28 @@ export async function deploy(
 ): Promise<{ address: Address; hash: Hash }> {
   const a = artifact(name, file);
   const w = wallet(chain, role);
-  const hash = await w.deployContract({ abi: a.abi, bytecode: a.bytecode, args, value, chain, account: w.account! } as never);
+  const hash = await retryStale(() => w.deployContract({ abi: a.abi, bytecode: a.bytecode, args, value, chain, account: w.account! } as never), `deploy ${name} on ${chain.name}`);
   const receipt = await pub(chain).waitForTransactionReceipt({ hash, timeout: 120_000 });
   if (receipt.status !== "success" || !receipt.contractAddress) throw new Error(`deploy ${name} failed on ${chain.name}: ${hash}`);
   console.log(`  ${chain.name.padEnd(16)} ${("deploy " + name).padEnd(34)} ${receipt.contractAddress}`);
   return { address: receipt.contractAddress, hash };
+}
+
+/**
+ * Public testnet RPCs are load-balanced, so the node that simulates the next transaction can be a block or two behind
+ * the one that returned the last receipt, and the simulation reverts on state it hasn't seen yet. Nothing has been
+ * broadcast when that happens, so wait and try again; a transaction that really reverts fails all four attempts.
+ */
+async function retryStale<T>(fn: () => Promise<T>, what: string): Promise<T> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await fn();
+    } catch (e) {
+      if (attempt === 4) throw e;
+      console.log(`  ${what}: ${(e as { shortMessage?: string }).shortMessage ?? "failed"} (attempt ${attempt}, the RPC may be behind; retrying)`);
+      await sleep(3000 * attempt);
+    }
+  }
 }
 
 export async function sendEth(chain: Chain, role: Role, to: Address, value: bigint, label?: string): Promise<Hash> {

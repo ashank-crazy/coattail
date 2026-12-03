@@ -1,0 +1,39 @@
+{
+  "txs": {
+    "deployReactive": "0xacaf07c2dcda45df1341dba4a760009b62c2a855510b568d9c794e82f55631a9",
+    "follow_base": "0xb5f1222fd42dd30302f970c0d1b1908568c872d28dbb4f67a7ffe050631185f8",
+    "follow_unichain": "0xe3aee8383d76cf8656eb826be64acad34a2ac73b96e65d4899dc536f01dea84e"
+  },
+  "reactive": "0xf4879468117b23baa81b65f83a53ecf27c7d37bc",
+  "base": {
+    "tokens": {
+      "usdc": "0xf4879468117b23baa81b65f83a53ecf27c7d37bc",
+      "weth": "0xb8ab33282826bd0ef13e29bc51b5a704ec2b1dbd",
+      "meme": "0x01f44cdd5ac51aeb85afdc8cadb322b00562b5f3"
+    },
+    "pools": {
+      "wethUsdc": "0xE0D3C4151Ca848D6dFDBA4f55C81BE46B4353aC1",
+      "memeUsdc": "0x02007d0DeDa6E48442Be9826769Cc773aF966E19"
+    },
+    "hub": "0x2f314f98495cdafac34d8395f55f56de0fd66869",
+    "probe": "0x1285004ed27e4e6e09da519055ef3b23a242de27",
+    "vault": "0xA04781AE89E55beD79Af7F33c26153761953d4E3"
+  },
+  "unichain": {
+    "tokens": {
+      "usdc": "0xf4879468117b23baa81b65f83a53ecf27c7d37bc",
+      "weth": "0xb8ab33282826bd0ef13e29bc51b5a704ec2b1dbd",
+      "meme": "0x01f44cdd5ac51aeb85afdc8cadb322b00562b5f3"
+    },
+    "pools": {
+      "wethUsdc": "0xC02f7C13f0F7FC1C9404A800626D34D28Eb7952d",
+      "memeUsdc": "0xcbFe941372a299FddF80B2E8b272E53fAA5fB88A"
+    },
+    "hub": "0x2f314f98495cdafac34d8395f55f56de0fd66869",
+    "vault": "0xA04781AE89E55beD79Af7F33c26153761953d4E3"
+  },
+  "configured": true,
+  "leader": "0x31bEa63c1daF3E5264A538634f612a73F53E3EcC",
+  "tradersFunded": true,
+  "following": true
+}

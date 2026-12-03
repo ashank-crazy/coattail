@@ -4,6 +4,7 @@ import { parseAbi } from "viem";
 export const erc20Abi = parseAbi([
   "function balanceOf(address) view returns (uint256)",
   "function approve(address,uint256) returns (bool)",
+  "function allowance(address,address) view returns (uint256)",
   "function transfer(address,uint256) returns (bool)",
   "function mint(address,uint256)",
   "function decimals() view returns (uint8)",

@@ -23,7 +23,7 @@ import {
   sqrtPriceX96,
   type ChainDeployment,
 } from "./lib.js";
-import { erc20Abi, npmAbi, factoryAbi } from "./abis.js";
+import { erc20Abi, npmAbi, factoryAbi, poolAbi } from "./abis.js";
 
 // lREACT the reactive contract gets to pay for its reactions. Default: all the deployer has, minus LASNA_GAS_RESERVE
 // for deploying and configuring it (about 0.45 lREACT at 112 gwei).
@@ -64,14 +64,21 @@ async function tokensAndPools(chain: Chain, key: "base" | "unichain"): Promise<C
 
 async function pool(chain: Chain, npm: Address, factory: Address, a: Address, amtA: bigint, b: Address, amtB: bigint) {
   const [t0, a0, t1, a1] = a.toLowerCase() < b.toLowerCase() ? [a, amtA, b, amtB] : [b, amtB, a, amtA];
-  const existing = (await pub(chain).readContract({ address: factory, abi: factoryAbi, functionName: "getPool", args: [t0, t1, FEE] })) as Address;
-  if (existing !== "0x0000000000000000000000000000000000000000") return existing;
+  const read = (address: Address, abi: typeof erc20Abi | typeof factoryAbi | typeof poolAbi, functionName: string, args: readonly unknown[] = []) =>
+    pub(chain).readContract({ address, abi, functionName, args } as never) as Promise<unknown>;
+  const ZERO = "0x0000000000000000000000000000000000000000";
+  const existing = (await read(factory, factoryAbi, "getPool", [t0, t1, FEE])) as Address;
+  // A pool that exists with liquidity is done. One that exists empty (a run stopped between creating and filling it) gets filled.
+  if (existing !== ZERO && ((await read(existing, poolAbi, "liquidity")) as bigint) > 0n) return existing;
 
-  await send(chain, "deployer", { address: t0, abi: erc20Abi, functionName: "mint", args: [deployer, a0] });
-  await send(chain, "deployer", { address: t1, abi: erc20Abi, functionName: "mint", args: [deployer, a1] });
-  await send(chain, "deployer", { address: t0, abi: erc20Abi, functionName: "approve", args: [npm, a0] });
-  await send(chain, "deployer", { address: t1, abi: erc20Abi, functionName: "approve", args: [npm, a1] });
-  await send(chain, "deployer", { address: npm, abi: npmAbi, functionName: "createAndInitializePoolIfNecessary", args: [t0, t1, FEE, sqrtPriceX96(a0, a1)] }, "create pool");
+  for (const [t, amt] of [[t0, a0], [t1, a1]] as const) {
+    const bal = (await read(t, erc20Abi, "balanceOf", [deployer])) as bigint;
+    if (bal < amt) await send(chain, "deployer", { address: t, abi: erc20Abi, functionName: "mint", args: [deployer, amt - bal] });
+    if (((await read(t, erc20Abi, "allowance", [deployer, npm])) as bigint) < amt)
+      await send(chain, "deployer", { address: t, abi: erc20Abi, functionName: "approve", args: [npm, amt] });
+  }
+  if (existing === ZERO)
+    await send(chain, "deployer", { address: npm, abi: npmAbi, functionName: "createAndInitializePoolIfNecessary", args: [t0, t1, FEE, sqrtPriceX96(a0, a1)] }, "create pool");
   await send(
     chain,
     "deployer",
