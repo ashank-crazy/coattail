@@ -10,7 +10,7 @@ In a separate v3 run with aligned pools and the four-second entry deadline activ
 
 Built for the [Reactive Omni Buildathon](https://dorahacks.io/hackathon/reactive-omni-buildathon/detail), track **Every Second Counts**.
 
-**[Live Copy Explorer](https://ashank-crazy.github.io/coattail/)** · **[Testnet evidence](#measured-on-testnet)** · **[Verify every claim](VERIFY.md)** · **[Mainnet latency study](evidence/mainnet/DRIFT.md)** · Demo video: <!-- VIDEO -->
+**[Live Copy Explorer](https://ashank-crazy.github.io/coattail/)** · **[Testnet evidence](#measured-on-testnet)** · **[Verify every claim](VERIFY.md)** · **[Mainnet latency study](evidence/mainnet/DRIFT.md)** · **[Demo video](https://youtu.be/r6kijRtmVcw)**
 
 ## Copy explorer
 
