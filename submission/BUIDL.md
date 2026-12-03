@@ -41,6 +41,8 @@ The 12 Coattail contracts and test tokens have exact matches on Sourcify. The RE
 
 ## Latency and safety evidence
 
+The final v3 testnet demo mirrored all 24 leader swaps into both vaults with the four-second entry deadline active, for **48 completed copies**. In this aligned-pool run, Base fills had a **1.20 s median** and **1.60 s p90**. Unichain’s median was **about 2.0 s**. [Full v3 loop and transaction hashes](https://github.com/ashank-crazy/coattail/blob/main/evidence/v3-demo/SUMMARY.md)
+
 In the v2 run, **168 leader trades** produced **332 delivered callbacks**, with a recorded vault outcome for every request. Callbacks include successful copies and skips. Latency is measured from the leader's block to the follower's block. [Results and per-trade receipts](https://github.com/ashank-crazy/coattail/blob/main/evidence/SUMMARY.md)
 
 | Outcome | Base Sepolia | Unichain Sepolia |

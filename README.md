@@ -4,6 +4,8 @@
 
 In the v2 testnet run, Coattail delivered **332 callbacks** from 168 leader trades. Median callback latency was **1.40 s on Base Sepolia** and **2.0 s on Unichain Sepolia**. [Measured results](evidence/SUMMARY.md)
 
+In a separate v3 run with aligned pools and the four-second entry deadline active, **all 48 copies filled** across both chains. Base’s median was **1.20 s** and p90 was **1.60 s** across those 24 leader swaps. [v3 run and receipts](evidence/v3-demo/README.md)
+
 Built for the [Reactive Omni Buildathon](https://dorahacks.io/hackathon/reactive-omni-buildathon/detail), track **Every Second Counts**.
 
 **[Testnet evidence](#measured-on-testnet)** · **[Verify every claim](VERIFY.md)** · **[Mainnet latency study](evidence/mainnet/DRIFT.md)** · Demo video: <!-- VIDEO -->
@@ -85,6 +87,8 @@ Only you can withdraw. There is no key, server or approval anywhere that someone
 Each v3 vault owner can set the maximum age of an entry since Lasna requested its callback. The two v3 demo vaults use four seconds, with whole-second chain timestamps. Exits still go through the vault’s existing price and size checks. Re-following the same leader updates the gates without dropping subscriptions or resetting the balance book, and the origin check tries the demo pools’ fee tier first. [v3 deployment and settings](deployments/testnet-v3.json)
 
 Over 24 identical leader swaps sent to both versions, Base’s median callback latency was **1.60 s on v2 and 1.40 s on v3**. Base p90 moved from **2.20 s to 1.80 s**. On Unichain the medians were **2.5 s and 1.8 s**, measured to about a second, and both vaults recorded refusals in this timing sample. The earlier 168-trade Base median was also 1.40 s. [Paired timing and limitations](evidence/latency/README.md)
+
+The follow-up v3 demo used fresh vaults and small round trips in the aligned pools. With the entry deadline active, both vaults filled all 24 swaps. The report includes one complete v3 loop with both destination receipts. [Follow-up run](evidence/v3-demo/SUMMARY.md)
 
 In a separate historical replay of the 237 completed v2 copies, **75 quotes** moved outside the 1% price fence between the callback snapshot and the seven-second snapshot. The same order size was quoted at both blocks. The later pool state can include the effect of the actual earlier copy. [Historical quote pairs](evidence/delay-replay.json)
 

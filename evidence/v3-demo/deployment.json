@@ -1,0 +1,43 @@
+{
+  "txs": {
+    "deployReactive": "0xf94b6edddbab4a9f6421146dba37cd7fe8b71182bcc2c3421b0be9718eae0d1a",
+    "follow_base": "0x95eb7b8bab4293828920234bd29357813c59acb04607aefcde9dfdc6641fe673",
+    "follow_unichain": "0x67b573ed06884c75b6aa6d54ccfcfc567b58a8e899102bf120c577e9c5250a6e",
+    "setEntryDeadline_base": "0xa1e6dd6d80fe6e07c7027ea9e6a1466b9c4129189bcda5fb412bf02101c40d0e",
+    "setEntryDeadline_unichain": "0xab4be1bcf9da429fd725ca5c703d8494adb813edeb2aed55a0bcc3b2d5e2ae1b"
+  },
+  "base": {
+    "tokens": {
+      "usdc": "0xf4879468117b23baa81b65f83a53ecf27c7d37bc",
+      "weth": "0xb8ab33282826bd0ef13e29bc51b5a704ec2b1dbd",
+      "meme": "0x01f44cdd5ac51aeb85afdc8cadb322b00562b5f3"
+    },
+    "pools": {
+      "wethUsdc": "0xE0D3C4151Ca848D6dFDBA4f55C81BE46B4353aC1",
+      "memeUsdc": "0x02007d0DeDa6E48442Be9826769Cc773aF966E19"
+    },
+    "hub": "0xe61c1ce04b6f77fe9cd92c096c1360c0cd56929e",
+    "probe": "0xffdb6fe44b4bab2c2194d76ba93c8a5544b06916",
+    "vault": "0x371BD8F6Ef495489437260E527fBb5e010C58d8F"
+  },
+  "unichain": {
+    "tokens": {
+      "usdc": "0xf4879468117b23baa81b65f83a53ecf27c7d37bc",
+      "weth": "0xb8ab33282826bd0ef13e29bc51b5a704ec2b1dbd",
+      "meme": "0x01f44cdd5ac51aeb85afdc8cadb322b00562b5f3"
+    },
+    "pools": {
+      "wethUsdc": "0xC02f7C13f0F7FC1C9404A800626D34D28Eb7952d",
+      "memeUsdc": "0xcbFe941372a299FddF80B2E8b272E53fAA5fB88A"
+    },
+    "hub": "0x51b175faeadd076652a8c203ece98aea5e2c3e29",
+    "vault": "0xE766729b0E9F38A4B4f52527eAd745a515e2c6b5"
+  },
+  "reactive": "0xc58ea31800d45d7cfa977b379aacfe80c48db99c",
+  "leader": "0x83B91B507F3220A488F8c503179eD4f902f3370F",
+  "protocolVersion": 3,
+  "entryDeadlineSeconds": {
+    "base": 4,
+    "unichain": 4
+  }
+}

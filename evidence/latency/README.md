@@ -15,6 +15,8 @@ In the separate [168-trade v2 run](../SUMMARY.md), the Base median was also 1.40
 
 After enabling the four-second entry deadline, a separate mock-token exit filled on Unichain in about 2.8 s. The Base vault recorded nothing to sell after 10.4 s. This exit was outside the paired timing sample. [Exit smoke test](smoke/loops.csv)
 
+In the 24 paired swaps, both transfer reactions targeting v3 landed in the same Lasna block every time. The trace identifies the origin swap and both normalized Reactive transaction hashes for each case. Clock offsets between Lasna and Base limit timing comparisons across those clocks. [Transfer trace](transfer-trace.json) · [Follow-up v3 fills with expiry active](../v3-demo/README.md)
+
 To regenerate the comparison, run the two measurements and join their origin hashes:
 
 ```bash
