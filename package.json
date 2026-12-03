@@ -16,7 +16,8 @@
     "dashboard": "node scripts/build-dashboard.mjs",
     "replay": "node scripts/replay.mjs",
     "drift": "tsx scripts/drift.ts",
-    "verify": "bash scripts/verify.sh"
+    "verify": "bash scripts/verify.sh",
+    "fake-report": "tsx scripts/fake-report.ts"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",

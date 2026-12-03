@@ -3,18 +3,20 @@
 //   npm run trade -- normal 40     40 trades: buys and partial sells of cWETH, sized as random shares of the holding
 //   npm run trade -- losses        re-follow with a 3-loss streak gate, then losing round trips: the gate closes, exits still copy
 //   npm run trade -- flip [meme]   re-follow with a 60 s quick-flip gate, then a buy and a dump 20 s later: the gate closes
-//   npm run trade -- fake          run the offline venue-provenance regression tests
+//   npm run trade -- fake          the leader "sells" 10% of their cUSDC for 1 wei of cWETH through their own contract
+//                                  (FakeVenue): Coattail rejects it (TradeRejected on Lasna) and copies nothing; then one
+//                                  real trade, which is copied as usual. `fake offline` runs the matching unit tests instead.
 //   npm run trade -- deadline 4    set the two deployed v3 vaults' entry age limit in seconds (0 disables it)
 //   npm run trade -- refollow 3 60 followers re-follow, which reopens their gates (0 0 turns both gates off)
 import { execFileSync } from "node:child_process";
 import { appendFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { parseEther, parseUnits, type Address, type Hash } from "viem";
-import { baseSepolia, unichainSepolia, lasna, EXTERNAL, FEE, ROOT, account, artifact, pub, send, sleep, loadDeployment, saveDeployment, type ChainDeployment } from "./lib.js";
+import { baseSepolia, unichainSepolia, lasna, EXTERNAL, FEE, ROOT, account, artifact, deploy, pub, send, sleep, loadDeployment, saveDeployment, type ChainDeployment } from "./lib.js";
 import { erc20Abi, routerAbi } from "./abis.js";
 
 const [mode = "normal", count = "20", window = "60"] = process.argv.slice(2);
-if (mode === "fake") {
+if (mode === "fake" && count === "offline") {
   const venueTests = "test_(FakeVenueTradeIsRejected|FakeWinCannotResetLossStreak|LegsThroughDifferentAddressesAreRejected|WrongPairsPoolIsRejected)";
   execFileSync("forge", ["test", "--offline", "--match-test", venueTests], { cwd: ROOT, stdio: "inherit" });
   process.exit(0);
@@ -114,6 +116,35 @@ async function flip(asset: "weth" | "meme") {
   await round(`buys ${sym} again: entry gate should withhold`, `exits: entry gate should allow`, GAP_MS);
 }
 
+/**
+ * The attack a copy trader must not fall for: the leader fills through their own contract at an absurd price. Copied,
+ * the followers' price floor (taken from the leader's fill) would be ~0 and the leader could sandwich them. Coattail
+ * counts a fill only if both legs went through the Uniswap v3 pool for the pair, so this is rejected. Gates are turned
+ * off first so the real trade afterwards is copied, showing nothing else changed.
+ */
+async function fake() {
+  await refollow(0, 0);
+  await sleep(10_000);
+  let venue = d.fakeVenue as Address | undefined;
+  if (!venue) {
+    const r = await deploy(baseSepolia, "leader", "FakeVenue", []);
+    venue = r.address;
+    d.fakeVenue = venue;
+    d.txs.deployFakeVenue = r.hash;
+    saveDeployment(d);
+  }
+  const amountIn = pct(await bal(b.tokens.usdc), 10);
+  await send(baseSepolia, "leader", { address: b.tokens.usdc, abi: erc20Abi, functionName: "approve", args: [venue, amountIn] }, "approve own fake venue");
+  const sentAt = Date.now();
+  const hash = await send(baseSepolia, "leader", { address: venue, abi: artifact("FakeVenue").abi, functionName: "swap", args: [b.tokens.usdc, amountIn, b.tokens.weth, 1n] }, `fake fill: ${amountIn} cUSDC for 1 wei cWETH`);
+  const receipt = await pub(baseSepolia).getTransactionReceipt({ hash });
+  appendFileSync(join(EVIDENCE, "trades.jsonl"), JSON.stringify({ hash, block: Number(receipt.blockNumber), sentAt, tokenIn: b.tokens.usdc, tokenOut: b.tokens.weth, amountIn: amountIn.toString(), note: "fake venue" }) + "\n");
+  d.txs.fakeTrade = hash;
+  saveDeployment(d);
+  await sleep(GAP_MS);
+  await swap(b.tokens.usdc, b.tokens.weth, pct(await bal(b.tokens.usdc), 10), "leader", "real trade after the fake one");
+}
+
 /** Re-follow with fresh gates: stop entering after `streak` losing exits in a row, or a sell within `window` s of the buy. 0 turns a gate off. */
 async function refollow(streak: number, window: number) {
   const vaultAbi = artifact("CoattailVault").abi;
@@ -156,6 +187,7 @@ if (mode !== "refollow" && mode !== "deadline") await waitForShadowBook();
 if (mode === "normal") await normal(Number(count));
 else if (mode === "benchmark") await benchmark(Number(count));
 else if (mode === "losses") await losses();
+else if (mode === "fake") await fake();
 else if (mode === "flip") await flip(count === "meme" ? "meme" : "weth");
 else if (mode === "refollow") await refollow(Number(process.argv[3] ?? 3), Number(window));
 else if (mode === "deadline") await setEntryDeadline(Number(count));

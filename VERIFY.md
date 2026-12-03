@@ -36,7 +36,7 @@ The unit suite has 33 tests. The two fuzz tests run 1,024 inputs each with the c
 
 The unit tests' mock router is also a pool factory: it deploys each pool at the address Uniswap's CREATE2 formula gives, so the pool check runs in every unit test too.
 
-Run `npm run trade -- fake` for the four offline pool-provenance regressions. They exercise synthetic transfer logs locally and require no wallet keys.
+Run `npm run trade -- fake offline` for the four pool-provenance tests. They run locally and need no wallet keys. The same attack also ran on testnet against both deployed engines: [the fake fill](https://sepolia.basescan.org/tx/0x09bd984c972a6e8e1de6aab7bc428009170b0466ff5531ba1f77d571e0127341), rejected on Lasna by [v2](https://lasna.reactscan.net/tx/0xf6f4cacfb7239ee5b1b58c75783ecf443123ff7d36b9af2b765cfc139f1663a3) and [v3](https://lasna.reactscan.net/tx/0xc419902e83183ccab1ce6f6c84db8cbaa3c04659be69f113913d227c887b56d3). [evidence/fake-venue/README.md](evidence/fake-venue/README.md) lists every receipt, and `npm run fake-report` rebuilds it from the chains.
 
 ## 2. The loops happened on chain
 

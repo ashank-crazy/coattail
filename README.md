@@ -4,6 +4,8 @@
 
 In the v2 testnet run, Coattail delivered **332 callbacks** from 168 leader trades. Median callback latency was **1.40 s on Base Sepolia** and **2.0 s on Unichain Sepolia**. [Measured results](evidence/SUMMARY.md)
 
+**A fake fill was rejected live.** The leader "sold" cUSDC for 1 wei of cWETH through their own contract. Copied, that fill would have set every follower's price floor to almost zero. Both deployed engines rejected it on Lasna and no vault acted on it. The real swap right after it was copied by all four vaults. [Attack receipts](evidence/fake-venue/README.md)
+
 In a separate v3 run with aligned pools and the four-second entry deadline active, **all 48 copies filled** across both chains. Base’s median was **1.20 s** and p90 was **1.60 s** across those 24 leader swaps. [v3 run and receipts](evidence/v3-demo/README.md)
 
 Built for the [Reactive Omni Buildathon](https://dorahacks.io/hackathon/reactive-omni-buildathon/detail), track **Every Second Counts**.
@@ -55,7 +57,7 @@ sequenceDiagram
 The contract on Reactive Network is the whole copy engine. Without it you would need exactly the bot people get drained through.
 
 - **Trade detection from logs alone.** Coattail pairs outgoing and incoming transfers of listed ERC-20s by transaction hash. It handles either log order, including Uniswap v3 paying out before it pulls payment. The detection works with direct swaps through different routers. The fork test exercises it against real Uniswap v3 contracts. [Fork test](test/Fork.t.sol)
-- **Pool validation.** Coattail checks that the recorded counterparty on each side matches the same Uniswap v3 pool derived from the factory, token pair and a supported fee tier. CREATE2 address derivation lets the ReactVM perform the check from logs and configuration. When the check fails, the engine emits `TradeRejected` and leaves the scorecard and copy queue unchanged. The test suite covers direct fills and synthetic fills from unrecognized venues. [Verification tests](VERIFY.md#1-the-code-does-what-it-says)
+- **Pool validation.** Coattail checks that the recorded counterparty on each side matches the same Uniswap v3 pool derived from the factory, token pair and a supported fee tier. CREATE2 address derivation lets the ReactVM perform the check from logs and configuration. When the check fails, the engine emits `TradeRejected` and leaves the scorecard and copy queue unchanged. The test suite covers direct fills and synthetic fills from unrecognized venues. The same attack also ran on testnet: [the fake fill](https://sepolia.basescan.org/tx/0x09bd984c972a6e8e1de6aab7bc428009170b0466ff5531ba1f77d571e0127341) was rejected by [v2](https://lasna.reactscan.net/tx/0xf6f4cacfb7239ee5b1b58c75783ecf443123ff7d36b9af2b765cfc139f1663a3) and [v3](https://lasna.reactscan.net/tx/0xc419902e83183ccab1ce6f6c84db8cbaa3c04659be69f113913d227c887b56d3). [Attack receipts](evidence/fake-venue/README.md) · [Verification tests](VERIFY.md#1-the-code-does-what-it-says)
 - **A shadow book of the leader's balances**, kept current from the same transfer logs. A reactive contract can read logs but not state, so `CoattailProbe` on Base turns state into a log: Coattail asks it by callback to read the leader's real `balanceOf` and emit it. If an outflow ever exceeds what the book says the leader holds (we missed an inflow), Coattail stops trusting that balance, skips the copy rather than guess, and re-reads.
 - **A scorecard per leader**, from the leader's own fills: average cost, wins, losses, losing streak, realized P&L. Two gates use it.
   - **Losing streak:** after N losing exits in a row, stop following them *into* new positions.
@@ -113,7 +115,7 @@ Callback latency includes executed copies and vault skips. Base Sepolia provides
 
 - **One swap copied on both chains.** The Base vault filled 1.0 s after the leader and the Unichain vault filled about 2.2 s after. [Origin swap](https://sepolia.basescan.org/tx/0xfe58f7ce51b4d7ee7cae48f8120c06007fb491cf5fc1d8287930f96044af5a90) · [Lasna reaction](https://lasna.reactscan.net/tx/0xf89124389be567401fb46f3bc2701fd64a102fef6d89214f17f62b1cac60d03b) · [Base copy](https://sepolia.basescan.org/tx/0x53a1dcae2de7190f7a479cb5aabd4538823649b4148cce40df4a7bb9a774b60a) · [Unichain copy](https://sepolia.uniscan.xyz/tx/0x65f4a26928375a468b8ccafa5e2f1ef757035e0e08e0f7f94ab4ed44ed906fe4)
 - **Both entry gates closed on both testnets.** Each scenario withheld the next entry for both followers and still sent the next exit to both vaults. After the quick flip, both vaults sold from existing holdings. After the losing streak, Base sold and Unichain recorded nothing to sell. [Quick flip](https://lasna.reactscan.net/tx/0x614356905a93184efe8dfac0d558511bcf2088148624ac7ecabfba9a712f7915) · [Losing streak](https://lasna.reactscan.net/tx/0xfe0b3286b1e89ffad71e8a2ea6e7fa91875e17cea77404cf48c15bed1a93ed70) · [Loop data](evidence/loops.csv)
-- **Unrecognized venues are covered by four offline regressions.** A synthetic fill leaves the scorecard and copy queue unchanged, and a synthetic winning sell leaves the loss streak intact. [Verification tests](VERIFY.md#1-the-code-does-what-it-says)
+- **A fake fill was rejected on chain.** The leader filled through [FakeVenue](src/mocks/FakeVenue.sol), their own contract, at 1 wei of cWETH for 10% of their cUSDC. The v2 and v3 engines each emitted `TradeRejected` ([v2](https://lasna.reactscan.net/tx/0xf6f4cacfb7239ee5b1b58c75783ecf443123ff7d36b9af2b765cfc139f1663a3), [v3](https://lasna.reactscan.net/tx/0xc419902e83183ccab1ce6f6c84db8cbaa3c04659be69f113913d227c887b56d3)). None of the four vaults acted on it, and the real swap right after it was copied by all four. Four unit tests cover the same cases offline, including a fake winning sell that leaves the losing streak intact. [Attack receipts](evidence/fake-venue/README.md) · [Verification tests](VERIFY.md#1-the-code-does-what-it-says)
 
 ### First deployment (v1)
 
@@ -134,6 +136,7 @@ The v2 addresses below back the 168-trade dataset. The v3 addresses back the pai
 | cUSDC / cWETH / cMEME test tokens | both | `0xf4879468117b23baa81b65f83a53ecf27c7d37bc` / `0xb8ab33282826bd0ef13e29bc51b5a704ec2b1dbd` / `0x01f44cdd5ac51aeb85afdc8cadb322b00562b5f3` |
 | Uniswap v3 pools, cWETH/cUSDC and cMEME/cUSDC (0.3%) | Base Sepolia | [`0xE0D3C4151Ca848D6dFDBA4f55C81BE46B4353aC1`](https://sepolia.basescan.org/address/0xE0D3C4151Ca848D6dFDBA4f55C81BE46B4353aC1), [`0x02007d0DeDa6E48442Be9826769Cc773aF966E19`](https://sepolia.basescan.org/address/0x02007d0DeDa6E48442Be9826769Cc773aF966E19) |
 | Uniswap v3 pools, cWETH/cUSDC and cMEME/cUSDC (0.3%) | Unichain Sepolia | [`0xC02f7C13f0F7FC1C9404A800626D34D28Eb7952d`](https://sepolia.uniscan.xyz/address/0xC02f7C13f0F7FC1C9404A800626D34D28Eb7952d), [`0xcbFe941372a299FddF80B2E8b272E53fAA5fB88A`](https://sepolia.uniscan.xyz/address/0xcbFe941372a299FddF80B2E8b272E53fAA5fB88A) |
+| FakeVenue, the leader's attack contract (Sourcify exact match) | Base Sepolia | [`0xCA7c8C6edB47d80A47851A624D06149A5A53CDaF`](https://sepolia.basescan.org/address/0xCA7c8C6edB47d80A47851A624D06149A5A53CDaF) |
 | The leader (a plain wallet) | Base Sepolia | [`0x31bEa63c1daF3E5264A538634f612a73F53E3EcC`](https://sepolia.basescan.org/address/0x31bEa63c1daF3E5264A538634f612a73F53E3EcC) |
 
 Both destination chains use the same three test-token addresses and separate pool, hub and vault addresses. The v2 deployment reused the test tokens and liquidity pools. [v2 deployment record](deployments/testnet.json)
@@ -147,7 +150,9 @@ git clone --recursive https://github.com/ashank-crazy/coattail && cd coattail
 npm install
 forge test --match-contract CoattailTest --fuzz-runs 1024
 npm run test:fork               # the full loop against real Uniswap v3 on a Base Sepolia fork
-npm run trade -- fake           # local pool-provenance tests, no wallet keys required
+npm run trade -- fake           # the leader fills through their own contract at an absurd price: rejected, nothing copied
+npm run fake-report             # reads that attack back from all three chains -> evidence/fake-venue/
+npm run trade -- fake offline   # the same cases as local unit tests, no wallet keys required
 ```
 
 To deploy your own copy, copy `.env.example` to `.env` and add four fresh keys (`cast wallet new`). All it costs is about 0.1 to 0.3 Ethereum Sepolia ETH, which the [PoW faucet](https://sepolia-faucet.pk910.de) gives out free with no account: paste the deployer address, mine in the browser tab, claim. `npm run fund` spreads it across the three chains.
@@ -174,6 +179,7 @@ npm run drift -- 6              # the Base mainnet study (no keys needed)
 | [src/CoattailVault.sol](src/CoattailVault.sol) | A follower's vault on a destination chain: the rules, the swap, the receipts |
 | [src/CoattailHub.sol](src/CoattailHub.sol) | Creates vaults and emits the only Follow and Unfollow events Coattail trusts |
 | [src/CoattailProbe.sol](src/CoattailProbe.sol) | Turns the leader's balances on Base into logs Coattail can read |
+| [src/mocks/FakeVenue.sol](src/mocks/FakeVenue.sol) | The attack: a leader's own "venue" that fills at any price. Coattail rejects its fills |
 | [test/](test/) | Unit tests with a mock system contract, and the fork test on real Uniswap v3 |
 | [scripts/](scripts/) | Deploy, trade, noise, measure and the mainnet drift study |
 | [evidence/](evidence/) | Measured loops, latency summary, and the mainnet study |

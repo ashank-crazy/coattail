@@ -2,7 +2,9 @@
   "txs": {
     "deployReactive": "0x81e40d32849903f462f942fde4dbff4888de00315150adb0ba2c06454add02d0",
     "follow_base": "0x61e0a6245ef6dd11f4b7506c40a6500ccf791af179ec46316692215460b99c47",
-    "follow_unichain": "0x2e8b6da866fc5c31a45e4f6e34d9b7eb55e5ba6dc19505684f226816267be579"
+    "follow_unichain": "0x2e8b6da866fc5c31a45e4f6e34d9b7eb55e5ba6dc19505684f226816267be579",
+    "deployFakeVenue": "0xdc38e1ecd4aed31836e27423cd01e8a73dba4941a4d3b42f89e1c8e30b525476",
+    "fakeTrade": "0x09bd984c972a6e8e1de6aab7bc428009170b0466ff5531ba1f77d571e0127341"
   },
   "base": {
     "tokens": {
@@ -35,5 +37,6 @@
   "configured": true,
   "leader": "0x31bEa63c1daF3E5264A538634f612a73F53E3EcC",
   "tradersFunded": true,
-  "following": true
+  "following": true,
+  "fakeVenue": "0xca7c8c6edb47d80a47851a624d06149a5a53cdaf"
 }

@@ -43,6 +43,8 @@ The 12 Coattail contracts and test tokens have exact matches on Sourcify. The RE
 
 The final v3 testnet demo mirrored all 24 leader swaps into both vaults with the four-second entry deadline active, for **48 completed copies**. In this aligned-pool run, Base fills had a **1.20 s median** and **1.60 s p90**. Unichain’s median was **about 2.0 s**. [Full v3 loop and transaction hashes](https://github.com/ashank-crazy/coattail/blob/main/evidence/v3-demo/SUMMARY.md)
 
+**A fake fill was rejected live.** The leader "sold" cUSDC for 1 wei of cWETH through their own contract ([origin](https://sepolia.basescan.org/tx/0x09bd984c972a6e8e1de6aab7bc428009170b0466ff5531ba1f77d571e0127341)). That is the fill that would set followers' price floor to about zero. Both deployed engines rejected it on Lasna ([v2](https://lasna.reactscan.net/tx/0xf6f4cacfb7239ee5b1b58c75783ecf443123ff7d36b9af2b765cfc139f1663a3), [v3](https://lasna.reactscan.net/tx/0xc419902e83183ccab1ce6f6c84db8cbaa3c04659be69f113913d227c887b56d3)) and no vault acted on it. The real swap right after it was copied by all four vaults. [Attack receipts](https://github.com/ashank-crazy/coattail/blob/main/evidence/fake-venue/README.md)
+
 In the v2 run, **168 leader trades** produced **332 delivered callbacks**, with a recorded vault outcome for every request. Callbacks include successful copies and skips. Latency is measured from the leader's block to the follower's block. [Results and per-trade receipts](https://github.com/ashank-crazy/coattail/blob/main/evidence/SUMMARY.md)
 
 | Outcome | Base Sepolia | Unichain Sepolia |

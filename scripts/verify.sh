@@ -44,6 +44,8 @@ for chain in 84532 1301; do
     "$(cast abi-encode 'c(address,address,address,address,uint16,uint16,address[])' $PROXY $RC $DEPLOYER $ROUTER 100 10000 "[$USDC,$WETH,$MEME]")"
   if [ $chain = 84532 ]; then
     v $chain "$(j .base.probe)" src/CoattailProbe.sol:CoattailProbe "$(cast abi-encode 'c(address,address)' $PROXY $RC)"
+    FAKE=$(j '.fakeVenue // empty') # the leader's attack contract from `npm run trade -- fake`
+    [ -n "$FAKE" ] && v $chain "$FAKE" src/mocks/FakeVenue.sol:FakeVenue
   fi
 done
 exit $fail
